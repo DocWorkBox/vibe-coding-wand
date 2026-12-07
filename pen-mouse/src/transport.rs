@@ -8,7 +8,7 @@
 //!    sends UDP `:8768` directly to that single verified host IP!
 //! 3. If `/tmp/vibewand_host.ip` is absent (e.g., standalone `penmoused` mode), automatically
 //!    runs lightweight background UDP `:8767` `VIBEWAND_DISCOVER` probes and falls back to
-//!    configured `host_ips` (`192.168.137.1`, `127.0.0.1`) on `:8768`.
+//!    configured `host_ips` (`192.168.137.1`, ``, `127.0.0.1`) on `:8768`.
 
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
@@ -30,6 +30,7 @@ pub struct MouseUdpSender {
     fallback_addrs: Vec<SocketAddr>,
     local_bridge_addr: SocketAddr,
     udp_port: u16,
+    next_seq: u32,
 }
 
 impl MouseUdpSender {
@@ -52,6 +53,7 @@ impl MouseUdpSender {
                 cfg.local_forward_port,
             ),
             udp_port: cfg.udp_port,
+            next_seq: 1,
         };
         sender.sync_config(cfg);
         sender.refresh_vibewand_ip_now();
@@ -91,7 +93,12 @@ impl MouseUdpSender {
             self.refresh_vibewand_ip_now();
         }
 
-        let json = pkt.to_json();
+        let mut stamped = pkt.clone();
+        if stamped.seq == 0 {
+            stamped.seq = self.next_seq;
+            self.next_seq = self.next_seq.wrapping_add(1).max(1);
+        }
+        let json = stamped.to_json();
         let bytes = json.as_bytes();
 
         // 1. Always forward to local vibewandd (:18768) for USB adb-reverse & Bluetooth RFCOMM

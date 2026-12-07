@@ -236,7 +236,11 @@ class HostBridgeService:
         # Optical Pen Mouse telemetry & One-Euro sub-pixel smoother (UDP :8768 + TCP/BT fallback)
         self.mouse_active: bool = False
         self.mouse_packets_rx: int = 0
+        self.mouse_packets_deduped: int = 0
         self.mouse_last_ts: float = 0.0
+        self._mouse_last_udp_ts: float = 0.0
+        self._mouse_seen_seqs: Deque[int] = deque(maxlen=128)
+        self._mouse_seen_seq_set: Set[int] = set()
         self.mouse_last_source: str = ""
         self.mouse_last_event: Dict[str, Any] = {}
         self.mouse_smoother = PenMouseSmoother()
@@ -410,6 +414,7 @@ class HostBridgeService:
                 "led_brightness": int(self.config.get("mouse_led_brightness", 210) or 210),
                 "active": self.mouse_active and (time.time() - self.mouse_last_ts < 3.0),
                 "packets_rx": self.mouse_packets_rx,
+                "packets_deduped": self.mouse_packets_deduped,
                 "last_source": self.mouse_last_source,
                 "udp_port": int(self.mouse_udp_port_override or self.config.get("mouse_udp_port", 8768)),
             },
@@ -1428,11 +1433,39 @@ class HostBridgeService:
     # -------------------- Pen -> PC NDJSON & Optical Mouse Handler --------------------
 
     def handle_mouse_packet(self, pkt: Dict[str, Any], source: str = "udp") -> Dict[str, Any]:
-        """Direct zero-latency handler for optical pen mouse frames (UDP :8768 or TCP/BT)."""
+        """Direct zero-latency handler for optical pen mouse frames (UDP :8768 or TCP/BT) with dual-path dedupe."""
         if not self.config.get("mouse_enabled", True):
             return {"ok": False, "reason": "mouse_disabled"}
+
+        now = time.time()
+        if self.mouse_last_ts > 0.0 and (now - self.mouse_last_ts) > 1.5:
+            self._mouse_seen_seqs.clear()
+            self._mouse_seen_seq_set.clear()
+
+        try:
+            seq = int(pkt.get("seq") or 0)
+        except (TypeError, ValueError):
+            seq = 0
+
+        if seq > 0:
+            if seq in self._mouse_seen_seq_set:
+                self.mouse_packets_deduped += 1
+                return {"ok": True, "deduped": True, "seq": seq, "source": source}
+            if len(self._mouse_seen_seqs) == self._mouse_seen_seqs.maxlen:
+                oldest = self._mouse_seen_seqs.popleft()
+                self._mouse_seen_seq_set.discard(oldest)
+            self._mouse_seen_seqs.append(seq)
+            self._mouse_seen_seq_set.add(seq)
+
+        src_low = str(source or "").lower()
+        if src_low.startswith("udp"):
+            self._mouse_last_udp_ts = now
+        elif src_low == "bt" and self._mouse_last_udp_ts > 0.0 and (now - self._mouse_last_udp_ts) < 1.2:
+            self.mouse_packets_deduped += 1
+            return {"ok": True, "deduped": True, "reason": "udp_priority", "source": source}
+
         self.mouse_packets_rx += 1
-        self.mouse_last_ts = time.time()
+        self.mouse_last_ts = now
         self.mouse_last_source = source
         prev_active = self.mouse_active
         self.mouse_active = bool(pkt.get("active", True))

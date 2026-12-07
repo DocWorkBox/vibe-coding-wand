@@ -146,6 +146,10 @@ pub struct OpticalFlowTracker {
     euro_y: OneEuroAxis,
     rem_x: f32,
     rem_y: f32,
+
+    /// Exponential moving average SQUAL baseline & zero-motion settle counter.
+    ema_squal: f32,
+    still_frames: u8,
 }
 
 impl OpticalFlowTracker {
@@ -179,6 +183,8 @@ impl OpticalFlowTracker {
             euro_y: OneEuroAxis::default(),
             rem_x: 0.0,
             rem_y: 0.0,
+            ema_squal: 0.0,
+            still_frames: 0,
         }
     }
 
@@ -205,6 +211,8 @@ impl OpticalFlowTracker {
         self.euro_y.reset();
         self.rem_x = 0.0;
         self.rem_y = 0.0;
+        self.ema_squal = 0.0;
+        self.still_frames = 0;
     }
 
     /// Called when pen-tip microswitch releases mouse mode.
@@ -217,6 +225,8 @@ impl OpticalFlowTracker {
         self.euro_y.reset();
         self.rem_x = 0.0;
         self.rem_y = 0.0;
+        self.ema_squal = 0.0;
+        self.still_frames = 0;
     }
 
     /// Measure surface quality (`SQUAL`) and mean brightness on center ROI without tracking.
@@ -272,14 +282,34 @@ impl OpticalFlowTracker {
             return ((0, 0), diag);
         }
 
-        // 2. Reject out-of-focus air frames, pitch-black, or pure specular saturation
+        // 2. Reject out-of-focus air frames, pitch-black, specular saturation, or sudden lift-off blur
         if mean_luma < 6 || mean_luma > 250 || squal < cfg.min_squal {
             self.has_prev = false;
             self.prev_vx *= 0.4;
             self.prev_vy *= 0.4;
             self.med_count = 0;
+            self.rem_x = 0.0;
+            self.rem_y = 0.0;
+            self.ema_squal *= 0.7;
+            self.still_frames = 0;
             return ((0, 0), diag);
         }
+        if self.ema_squal > 0.0 && (squal as f32) < self.ema_squal * 0.56 {
+            self.has_prev = false;
+            self.prev_vx *= 0.3;
+            self.prev_vy *= 0.3;
+            self.med_count = 0;
+            self.rem_x = 0.0;
+            self.rem_y = 0.0;
+            self.ema_squal *= 0.7;
+            self.still_frames = 0;
+            return ((0, 0), diag);
+        }
+        self.ema_squal = if self.ema_squal <= 0.0 {
+            squal as f32
+        } else {
+            self.ema_squal * 0.85 + (squal as f32) * 0.15
+        };
         diag.valid_surface = true;
 
         // 3. Build Nyquist-safe Difference-of-Boxes band-pass pyramid (`curr_bp0` & `curr_bp1`)
@@ -302,7 +332,24 @@ impl OpticalFlowTracker {
             return ((0, 0), diag);
         }
 
-        // 4. Estimate sub-pixel texture shift `(flow_x, flow_y)` using pyramid + SSD parabola + SNR gate
+        // 4. Estimate sub-pixel texture shift `(flow_x, flow_y)` using pyramid + velocity prior + SSD parabola + SNR gate
+        let mut pv_x = self.prev_vx;
+        let mut pv_y = self.prev_vy;
+        if cfg.invert_x {
+            pv_x = -pv_x;
+        }
+        if cfg.invert_y {
+            pv_y = -pv_y;
+        }
+        let (cam_px, cam_py) = if cfg.swap_xy {
+            (pv_y, pv_x)
+        } else {
+            (pv_x, pv_y)
+        };
+        let pred_flow_x = -cam_px;
+        let pred_flow_y = -cam_py;
+        let is_near_still = self.prev_vx.hypot(self.prev_vy) < 0.8;
+
         let (flow_x, flow_y, best_ssd, valley_ratio, confident) = estimate_pyramid_ssd_flow(
             &self.prev_bp0,
             &self.curr_bp0,
@@ -311,6 +358,9 @@ impl OpticalFlowTracker {
             self.width,
             self.height,
             cfg.min_valley_ratio,
+            pred_flow_x,
+            pred_flow_y,
+            is_near_still,
         );
 
         // Advance reference frame immediately so tracking stays locked at 120Hz
@@ -388,17 +438,29 @@ impl OpticalFlowTracker {
             (vx, vy)
         };
 
-        // 8. C1-continuous soft micro-deadzone (smooth quadratic ramp, zero pop-in step!)
+        // 8. C1-continuous soft micro-deadzone + crisp zero-stop flush (no phantom coasting)
         let speed = (mvx * mvx + mvy * mvy).sqrt();
         if cfg.deadzone > 0.0 && speed < cfg.deadzone {
             let ratio = speed / cfg.deadzone;
             let scale = ratio * ratio;
             mvx *= scale;
             mvy *= scale;
-            if speed < cfg.deadzone * 0.35 {
+            if speed < cfg.deadzone * 0.45 {
                 mvx = 0.0;
                 mvy = 0.0;
             }
+        }
+        if mvx == 0.0 && mvy == 0.0 {
+            self.still_frames = self.still_frames.saturating_add(1).min(10);
+            if self.still_frames >= 2 {
+                self.rem_x = 0.0;
+                self.rem_y = 0.0;
+                self.euro_x.reset();
+                self.euro_y.reset();
+                return ((0, 0), diag);
+            }
+        } else {
+            self.still_frames = 0;
         }
 
         // 9. Tap-impact anti-slip guard (first ~4 frames = 33ms @ 120fps unless intentional > 2.2px breakout)
@@ -610,6 +672,9 @@ fn estimate_pyramid_ssd_flow(
     width: usize,
     height: usize,
     min_valley_ratio: f32,
+    pred_flow_x: f32,
+    pred_flow_y: f32,
+    is_near_still: bool,
 ) -> (f32, f32, u64, f32, bool) {
     let p0 = PATCH_L0.min(width - 16).min(height - 16);
     let tx0 = (width - p0) / 2;
@@ -627,9 +692,13 @@ fn estimate_pyramid_ssd_flow(
     let max_dx1 = ((tx1 as i32) - 1).min(max_dx0 / 2);
     let max_dy1 = ((ty1 as i32) - 1).min(max_dy0 / 2);
 
+    let pred_x1 = (pred_flow_x * 0.5).round() as i32;
+    let pred_y1 = (pred_flow_y * 0.5).round() as i32;
     let mut best_x1 = 0i32;
     let mut best_y1 = 0i32;
     let mut best_sad1 = patch_sad_strided2(prev1, curr1, w1, tx1, ty1, p1, 0, 0);
+    let dist0 = (0 - pred_x1).abs().max((0 - pred_y1).abs()).min(6) as u32;
+    let mut best_pen1 = best_sad1.saturating_add((best_sad1 * dist0) / 70);
     let mut sum_sad1: u64 = 0;
     let mut cnt_sad1: u64 = 0;
 
@@ -640,6 +709,11 @@ fn estimate_pyramid_ssd_flow(
             cnt_sad1 += 1;
             if s < best_sad1 {
                 best_sad1 = s;
+            }
+            let dist = (sx - pred_x1).abs().max((sy - pred_y1).abs()).min(6) as u32;
+            let penalized = s.saturating_add((s * dist) / 70);
+            if penalized < best_pen1 {
+                best_pen1 = penalized;
                 best_x1 = sx;
                 best_y1 = sy;
             }
@@ -655,8 +729,14 @@ fn estimate_pyramid_ssd_flow(
     let mut cy = (best_y1 * 2).clamp(-max_dy0, max_dy0);
     let mut best_sad0 = patch_sad_strided2(prev0, curr0, width, tx0, ty0, p0, cx, cy);
 
-    // Only prefer (0,0) if strictly lower (no aggressive stick-slip snap!)
-    if sad_zero0 < best_sad0 {
+    // When nearly stationary, prefer (0,0) unless non-zero strictly beats (0,0) by >3%
+    if (cx != 0 || cy != 0) && is_near_still {
+        if (sad_zero0 as u64) * 100 <= (best_sad0 as u64) * 103 {
+            best_sad0 = sad_zero0;
+            cx = 0;
+            cy = 0;
+        }
+    } else if sad_zero0 < best_sad0 {
         best_sad0 = sad_zero0;
         cx = 0;
         cy = 0;
@@ -731,7 +811,7 @@ fn estimate_pyramid_ssd_flow(
     let local_valley = ((far_mean - (s_c as f32)) / far_mean).clamp(0.0, 1.0);
     let valley_ratio = local_valley.max(coarse_valley * 0.85);
 
-    if valley_ratio < min_valley_ratio {
+    if valley_ratio < min_valley_ratio || local_valley < min_valley_ratio * 0.65 {
         return (0.0, 0.0, s_c, valley_ratio, false);
     }
 
@@ -951,5 +1031,45 @@ mod tests {
         let ((dx, dy), diag) = tracker.process_frame(&blank, 128, 96, 128, 1.0 / 120.0, &cfg);
         assert!(!diag.valid_surface);
         assert_eq!((dx, dy), (0, 0));
+    }
+
+    #[test]
+    fn test_liftoff_squal_drop_and_stationary_zero_lock() {
+        let surf_w = 240;
+        let surf_h = 200;
+        let surf = make_textured_surface(surf_w, surf_h);
+
+        let mut cfg = MouseConfig::default();
+        cfg.swap_xy = false;
+        cfg.invert_x = false;
+        cfg.invert_y = false;
+        cfg.led_settle_frames = 0;
+        cfg.min_squal = 1200;
+
+        let mut tracker = OpticalFlowTracker::new(128, 96);
+        tracker.on_engage(0);
+        let dt = 1.0 / 120.0;
+
+        // Warm up on crisp desk texture for several identical frames -> stationary zero-lock
+        let f_still = crop_window_subpix(&surf, surf_w, 50.0, 50.0, 128, 96, 0);
+        for _ in 0..5 {
+            let ((dx, dy), _) = tracker.process_frame(&f_still, 128, 96, 128, dt, &cfg);
+            assert_eq!((dx, dy), (0, 0));
+        }
+
+        // Tiny sub-deadzone stationary sensor jitter (0.07 px) remains locked at (0, 0)
+        let f_micro = crop_window_subpix(&surf, surf_w, 50.07, 50.04, 128, 96, 0);
+        let ((mdx, mdy), _) = tracker.process_frame(&f_micro, 128, 96, 128, dt, &cfg);
+        assert_eq!((mdx, mdy), (0, 0));
+
+        // Simulate sudden pen lift-off out-of-focus blur (>50% SQUAL drop while still > min_squal):
+        // average with gray to retain faint texture >= min_squal but far below ema_squal * 0.56
+        let f_blur: Vec<u8> = f_still
+            .iter()
+            .map(|&v| ((v as u16 + 384) / 4) as u8)
+            .collect();
+        let ((bdx, bdy), bdiag) = tracker.process_frame(&f_blur, 128, 96, 128, dt, &cfg);
+        assert!(!bdiag.valid_surface);
+        assert_eq!((bdx, bdy), (0, 0));
     }
 }

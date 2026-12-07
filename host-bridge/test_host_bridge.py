@@ -1750,6 +1750,60 @@ def test_macos_platform_branches() -> None:
         assert "macOS" in res["message"]
 
 
+def test_mouse_dual_path_seq_dedup_and_udp_priority(tmp_path: Path) -> None:
+    svc, _app, _frames = _make_service_with_fake_pen(tmp_path, dry_run=True)
+
+    r1 = svc.handle_mouse_packet(
+        {"t": "m", "seq": 42, "active": True, "dx": 8, "dy": -4, "click": "left", "dry_run_input": True},
+        source="udp:192.168.137.50",
+    )
+    assert r1["ok"] is True and not r1.get("deduped")
+    assert r1["dx"] == 8 and r1["dy"] == -4
+
+    r2 = svc.handle_mouse_packet(
+        {"t": "m", "seq": 42, "active": True, "dx": 8, "dy": -4, "click": "left", "dry_run_input": True},
+        source="bt",
+    )
+    assert r2["ok"] is True and r2["deduped"] is True and r2["seq"] == 42
+    assert svc.mouse_packets_rx == 1
+    assert svc.mouse_packets_deduped == 1
+
+    r_udp = svc.handle_mouse_packet(
+        {"t": "m", "active": True, "dx": 5, "dy": 0, "dry_run_input": True},
+        source="udp:192.168.137.50",
+    )
+    assert not r_udp.get("deduped")
+
+    r_bt_drop = svc.handle_mouse_packet(
+        {"t": "m", "active": True, "dx": 5, "dy": 0, "dry_run_input": True},
+        source="bt",
+    )
+    assert r_bt_drop["deduped"] is True and r_bt_drop["reason"] == "udp_priority"
+
+    svc._mouse_last_udp_ts = time.time() - 2.0
+    r_bt_takeover = svc.handle_mouse_packet(
+        {"t": "m", "active": True, "dx": 6, "dy": 0, "dry_run_input": True},
+        source="bt",
+    )
+    assert not r_bt_takeover.get("deduped") and r_bt_takeover["dx"] > 0
+
+
+def test_pen_mouse_smoother_zero_stop_damping() -> None:
+    from win_input import PenMouseSmoother
+
+    sm = PenMouseSmoother()
+    assert sm.min_cutoff == 30.0
+    assert sm.beta == 0.22
+
+    t = 10.0
+    sm.process(6.4, 3.3, active=True, now=t)
+    zdx, zdy = sm.process(0.0, 0.0, active=True, now=t + 1.0 / 120.0)
+    assert (zdx, zdy) == (0, 0)
+    assert sm._rem_x == 0.0 and sm._rem_y == 0.0
+    assert sm._filt_x == 0.0 and sm._filt_y == 0.0
+
+
+
 
 
 

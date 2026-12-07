@@ -9,7 +9,7 @@ use std::time::SystemTime;
 pub const MOUSE_CONFIG_PATH: &str = "/userdata/vibewand/mouse_config.json";
 pub const VIBEWAND_CONFIG_PATH: &str = "/userdata/vibewand/config.json";
 pub const VIBEWAND_HOST_IP_FILE: &str = "/tmp/vibewand_host.ip";
-pub const CURRENT_CONFIG_VERSION: u32 = 2;
+pub const CURRENT_CONFIG_VERSION: u32 = 3;
 
 pub const DEFAULT_UDP_PORT: u16 = 8768;
 pub const DEFAULT_LOCAL_FORWARD_PORT: u16 = 18768;
@@ -100,7 +100,7 @@ impl Default for MouseConfig {
             idle_keep_warm_ms: 3000,
 
             led_path: "/sys/class/leds/camera-led/brightness".to_string(),
-            led_brightness: 210,
+            led_brightness: 195,
             led_settle_frames: 4,
 
             // Hardware-calibrated for TR205 optical prism (180-deg fix per real-device test #105)
@@ -111,16 +111,16 @@ impl Default for MouseConfig {
             sensitivity: 1.75,
             accel_factor: 0.45,
             accel_knee: 2.5,
-            deadzone: 0.06,
-            one_euro_min_cutoff: 5.0,
-            one_euro_beta: 0.85,
+            deadzone: 0.14,
+            one_euro_min_cutoff: 6.5,
+            one_euro_beta: 1.10,
             one_euro_d_cutoff: 1.8,
             ema_alpha_slow: 0.35,
             ema_alpha_fast: 0.85,
-            min_squal: 1000,
-            min_valley_ratio: 0.16,
+            min_squal: 1400,
+            min_valley_ratio: 0.20,
             max_raw_step: 16.0,
-            max_jump_delta: 9.0,
+            max_jump_delta: 7.5,
             max_out_step: 28,
 
             double_tap_ms: 320,
@@ -135,7 +135,7 @@ impl Default for MouseConfig {
             local_forward_port: DEFAULT_LOCAL_FORWARD_PORT,
             host_ips: vec![
                 "192.168.137.1".to_string(),
-                // Configured host LAN IP can be appended via /userdata/vibewand/penmouse.json
+                // Configured host LAN IP can be appended via /userdata/vibewand/mouse_config.json
                 "127.0.0.1".to_string(),
             ],
         }
@@ -469,12 +469,18 @@ pub struct MousePacket {
     pub rb: i32,
     pub click: &'static str,
     pub wheel: i32,
+    pub seq: u32,
 }
 
 impl MousePacket {
     pub fn to_json(&self) -> String {
-        let mut out = String::with_capacity(96);
-        out.push_str("{\"t\":\"m\",\"active\":");
+        let mut out = String::with_capacity(108);
+        out.push_str("{\"t\":\"m\"");
+        if self.seq > 0 {
+            out.push_str(",\"seq\":");
+            push_u32(&mut out, self.seq);
+        }
+        out.push_str(",\"active\":");
         out.push_str(if self.active { "true" } else { "false" });
         out.push_str(",\"dx\":");
         push_i32(&mut out, self.dx);
@@ -494,6 +500,11 @@ impl MousePacket {
 }
 
 fn push_i32(buf: &mut String, val: i32) {
+    use std::fmt::Write;
+    let _ = write!(buf, "{}", val);
+}
+
+fn push_u32(buf: &mut String, val: u32) {
     use std::fmt::Write;
     let _ = write!(buf, "{}", val);
 }
@@ -740,6 +751,7 @@ mod tests {
             rb: 0,
             click: "",
             wheel: 0,
+            seq: 0,
         };
         assert_eq!(
             pkt.to_json(),
@@ -754,10 +766,11 @@ mod tests {
             rb: 0,
             click: "right",
             wheel: -1,
+            seq: 42,
         };
         assert_eq!(
             click_pkt.to_json(),
-            r#"{"t":"m","active":false,"dx":0,"dy":0,"lb":0,"rb":0,"click":"right","wheel":-1}"#
+            r#"{"t":"m","seq":42,"active":false,"dx":0,"dy":0,"lb":0,"rb":0,"click":"right","wheel":-1}"#
         );
     }
 

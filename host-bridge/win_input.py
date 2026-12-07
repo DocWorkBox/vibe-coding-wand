@@ -821,11 +821,11 @@ class PenMouseSmoother:
 
     def __init__(
         self,
-        min_cutoff: float = 14.0,
-        beta: float = 0.06,
+        min_cutoff: float = 30.0,
+        beta: float = 0.22,
         max_step: float = 45.0,
-        glitch_drop_threshold: float = 95.0,
-        reset_gap_s: float = 0.08,
+        glitch_drop_threshold: float = 85.0,
+        reset_gap_s: float = 0.06,
     ) -> None:
         self.min_cutoff = float(min_cutoff)
         self.beta = float(beta)
@@ -865,6 +865,14 @@ class PenMouseSmoother:
 
         fx = float(dx)
         fy = float(dy)
+        if abs(fx) < 1e-4 and abs(fy) < 1e-4:
+            self._filt_x = 0.0
+            self._filt_y = 0.0
+            self._rem_x = 0.0
+            self._rem_y = 0.0
+            self._prev_mag = 0.0
+            return (0, 0)
+
         mag = math.hypot(fx, fy)
 
         # Extreme optical jump right out of near-zero movement -> drop single-frame glitch
