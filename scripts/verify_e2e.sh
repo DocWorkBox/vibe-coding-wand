@@ -10,6 +10,14 @@ echo "=== 1. macOS / POSIX Display & Desktop Context Check ==="
 if [[ "$(uname -s)" == "Darwin" ]] && command -v system_profiler >/dev/null 2>&1; then
   system_profiler SPDisplaysDataType 2>/dev/null | grep -E "Resolution:|Retina|Main Display" || true
 fi
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  "$PY_EXE" -X utf8 -u -c "
+import ctypes
+lib = ctypes.cdll.LoadLibrary('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
+lib.AXIsProcessTrusted.restype = ctypes.c_bool
+print('AXIsProcessTrusted:', bool(lib.AXIsProcessTrusted()), '(note: sandboxed agent shells may report False even when Antigravity is trusted)')
+" || true
+fi
 "$PY_EXE" -X utf8 -u -c "import sys; sys.path.insert(0, '$REPO_ROOT/host-bridge'); import win_input; print(win_input.get_desktop_info())"
 
 echo "=== 2. Antigravity LS Sync Test ==="

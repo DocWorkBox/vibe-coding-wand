@@ -43,7 +43,7 @@
 | 能力模块 | Windows 10 / 11 | macOS (Apple Silicon / Intel) |
 | :--- | :--- | :--- |
 | 笔端固件 (`vibewandd` / `penmoused` / `Main.qml`) | ✅ 完整支持 (`scripts/*.ps1`) | ✅ 完整支持 (`scripts/*.sh`) |
-| 本地 `SenseVoice` 语音写码 & Agent 对话 | ✅ `Win32 SendInput` + `Per-Monitor DPI v2` | ✅ `pbcopy` + `osascript` (需辅助功能权限) |
+| 本地 `SenseVoice` 语音写码 & Agent 对话 | ✅ `Win32 SendInput` + `Per-Monitor DPI v2` | ✅ `pbcopy` + `osascript` (需辅助功能 / macOS 27+「设备控制和数据访问」权限) |
 | 120fps 光学笔鼠 (`OV7251`) | ✅ `Win32 SendInput` 相对位移 | ✅ `CoreGraphics CGEvent` Retina 点位移 |
 | 多分辨率 / 高分屏焦点保护 | ✅ `4K` / `2K` / `1080p` / 多屏负数坐标 | ✅ CoreGraphics 逻辑点自适应 |
 | 无线连接通道 | ✅ Wi-Fi 局域网自动发现 + **Win32 经典蓝牙 SPP** | ✅ **Wi-Fi 局域网自动发现主力直连** |
@@ -104,7 +104,8 @@ bash ./scripts/flash_pen.sh
 # 4. 安装 Host Bridge 依赖、下载 SenseVoice 模型、生成 START_VIBE_WAND.command 并部署插件
 bash ./scripts/install_mac.sh
 
-# 5. 授予「系统设置 -> 隐私与安全性 -> 辅助功能」权限后运行端到端验真
+# 5. 一键跳转「辅助功能 / 设备控制和数据访问（macOS 27+）」，点左下角 + 仅添加当前宿主页（如 /Applications/Antigravity.app）后验真
+open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 bash ./scripts/verify_e2e.sh
 ```
 

@@ -33,7 +33,7 @@ if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 $ModelDir = Join-Path $RepoRoot "host-bridge\models\sensevoice"
 $OnnxPath = Join-Path $ModelDir "model.int8.onnx"
 if (-not $SkipModelDownload -and -not (Test-Path $OnnxPath)) {
-    Write-Host "[install_pc] Downloading SenseVoiceSmall INT8 offline ASR model (~228 MB)..." -ForegroundColor Cyan
+    Write-Host "[install_pc] Downloading SenseVoiceSmall offline ASR archive (~1 GB download; extracted INT8 weights ~228 MB)..." -ForegroundColor Cyan
     New-Item -ItemType Directory -Force -Path $ModelDir | Out-Null
     $url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2"
     $arcPath = Join-Path $ModelDir "sensevoice.tar.bz2"

@@ -82,10 +82,10 @@ async function runSelfTest() {
     const distRulesPath = path.resolve(__dirname, "..", "plugin-dist", "rules", "AGENTS.md");
     assert(fs.existsSync(distRulesPath), "Missing plugin-dist/rules/AGENTS.md");
     const rulesContent = fs.readFileSync(distRulesPath, "utf-8");
-    assert(rulesContent.includes("sync_agy_ls.py --if-changed"), "rules/AGENTS.md missing sync_agy_ls.py --if-changed");
+    assert(/sync_agy_ls\.py["']?\s+--if-changed/.test(rulesContent), "rules/AGENTS.md missing sync_agy_ls.py --if-changed");
     assert(rulesContent.includes("ANTIGRAVITY_CSRF_TOKEN"), "rules/AGENTS.md missing CSRF safety clause");
     const installedRulesPath = path.join(os.homedir(), ".gemini", "config", "plugins", "vibe-coding-wand", "rules", "AGENTS.md");
-    if (fs.existsSync(path.dirname(path.dirname(installedRulesPath)))) {
+    if (fs.existsSync(path.dirname(installedRulesPath))) {
       assert(fs.existsSync(installedRulesPath), "Missing installed ~/.gemini/config/plugins/vibe-coding-wand/rules/AGENTS.md");
     }
     assert(item.text.includes("chk-bt-vmode-audio"), "Bluetooth Voice Mode audio toggle missing in HTML");

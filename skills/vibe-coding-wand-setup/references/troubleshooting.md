@@ -18,8 +18,16 @@
 - 停掉该隔离进程后，在 Antigravity 侧边栏点击 **「🚀 启动 / 唤醒守护服务」**，或双击仓库根目录 `START_VIBE_WAND.bat`。
 
 ## 4. macOS 下语音识别出来了，但没有粘贴到输入框 / 光标不动
-- 检查 **「系统设置 → 隐私与安全性 → 辅助功能 (Accessibility)」**，确保已勾选启用当前运行 `host-bridge` 的终端（Terminal / iTerm2）、`python3` 以及 `Antigravity`；
-- 确认 `START_VIBE_WAND.command` 或 `install_mac.sh` 已完成安装，且 `win_input.get_desktop_info()` 返回 `'macos-aqua'`。
+- **找准设置入口（macOS 27+ 已改名）**：在「系统设置 → 隐私与安全性」中，旧版叫 **「辅助功能 (Accessibility)」**，**macOS 27+ 已更名为「设备控制和数据访问 (Device Control and Data Access)」**。可用快捷命令直接跳转不受改名影响：
+  ```bash
+  open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+  ```
+- **仅授权 1 个启动 Host Bridge 的上层宿主应用（TCC 权限继承）**：
+  - 若固定从 Antigravity 侧边栏「🚀 启动 / 唤醒守护服务」，只需点击列表左下角 **`+`** 手动添加**当前正在运行的 `/Applications/Antigravity.app`** 并开启开关（其拉起的 Python 子进程会自动继承权限）；
+  - 若本机同时安装有 `Antigravity.app` 与 `Antigravity 中文.app` 等变体，请核对实际运行的进程路径，选错会导致授权无效；
+  - 若改为从终端/`START_VIBE_WAND.command` 手动启动，则需授权对应的终端应用。
+- **macOS 27+ 不会自动弹窗登记列表**：子进程调用 `AXIsProcessTrustedWithOptions` 不会自动把宿主 `.app` 写入授权列表，必须手动点 **`+`** 添加。
+- **Agent 沙盒假阴性提醒**：在受限沙盒终端里查询 `AXIsProcessTrusted()` 会静默返回 `False`（退出码仍为 0）；验真需脱离沙盒执行，且确认 `win_input.get_desktop_info()` 返回 `'macos-aqua'`。
 
 ## 5. Wi-Fi 连上了但连不到电脑 `host-bridge`
 - 检查系统防火墙（Windows Defender 防火墙 / macOS 防火墙）是否放行 Python 监听 `TCP 8766` 与 `UDP 8767/8768/8769`；

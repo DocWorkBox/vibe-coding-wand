@@ -27,6 +27,6 @@
 2. **零额外依赖的剪贴板与快捷键输入**
    - 识别完成后通过 `pbpaste` 无损备份剪贴板 → `pbcopy` 写入 UTF-8 文本 → `osascript` 发送 `System Events` `Cmd+V` 与可选 `Return` → 恢复原剪贴板。
 3. **macOS 权限与功能边界说明**
-   - 需在 **「系统设置 → 隐私与安全性 → 辅助功能」** 允许终端 / Python3 / Antigravity；
+   - 需在 **「系统设置 → 隐私与安全性 → 辅助功能」**（**macOS 27+ 已更名为「设备控制和数据访问」**，快捷跳转：`open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"`）点击左下角 **`+`** 手动添加**当前启动 Host Bridge 的 1 个宿主应用**（如从 Antigravity 侧边栏启动则仅加正在运行的 `/Applications/Antigravity.app`，Python 子进程自动继承 TCC 权限；注意避开同名变体如 `Antigravity 中文.app`）；
    - 无线连接以 **同一局域网 Wi-Fi（UDP 8767 自动发现 + TCP 8766 + UDP 8768 笔鼠）** 为主力；
    - PC 端 UIA 审批卡片 1:1 镜像与 WASAPI Voice Mode 实时音频回环为 Windows 专属增强，在 macOS 下 Antigravity 审批由原生桌面界面直接完成，笔端专注语音写码、Agent 对话、光学笔鼠与状态同步，**不存在虚假抢弹审批**。

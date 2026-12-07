@@ -60,7 +60,7 @@ echo "[install_mac] Installing Host Bridge Python packages ..."
 MODEL_DIR="$REPO_ROOT/host-bridge/models/sensevoice"
 ONNX_PATH="$MODEL_DIR/model.int8.onnx"
 if [[ "$SKIP_MODEL_DOWNLOAD" == "false" ]] && [[ ! -f "$ONNX_PATH" ]]; then
-  echo "[install_mac] Downloading SenseVoiceSmall INT8 offline ASR model (~228 MB)..."
+  echo "[install_mac] Downloading SenseVoiceSmall offline ASR archive (~1 GB download; extracted INT8 weights ~228 MB)..."
   mkdir -p "$MODEL_DIR"
   ARC_PATH="$MODEL_DIR/sensevoice.tar.bz2"
   URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2"
@@ -115,9 +115,18 @@ fi
 cat <<'NOTE'
 
 [install_mac] macOS setup complete!
-IMPORTANT: To let Vibe Coding Wand paste voice input and send Enter into Antigravity on macOS:
+IMPORTANT: To let Vibe Coding Wand paste voice input and control the cursor on macOS:
   Open「系统设置 -> 隐私与安全性 -> 辅助功能 (Accessibility)」
-  and allow Terminal / iTerm2 / Python3 / Antigravity.
+  (macOS 27+ has renamed this pane to「设备控制和数据访问 (Device Control and Data Access)」)
+  Shortcut command (works across macOS versions):
+    open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+
+  Only add the SINGLE parent launcher app you use to start Host Bridge:
+  - If launching from Antigravity sidebar (recommended): click '+' at the bottom-left
+    and select the exact running /Applications/Antigravity.app (watch out for duplicate
+    variants like 'Antigravity 中文.app'). Its Python child inherits permission automatically.
+  - If launching from Terminal / iTerm2 / START_VIBE_WAND.command: add that terminal app instead.
+  Note: On macOS 27+, child-process prompts do not always auto-add apps to the list; use '+' manually.
 
 Next: reload plugins in Antigravity and run:
   bash ./scripts/verify_e2e.sh

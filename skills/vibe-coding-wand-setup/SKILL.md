@@ -23,7 +23,7 @@ description: >-
 
 请根据用户当前电脑系统选择对应命令分支：
 - **Windows 10 / 11**：使用 `.\scripts\*.ps1`（拥有全套功能：Per-Monitor DPI v2 UIA 焦点保护、**PC 端真实审批卡片 1:1 同步**、Win32 经典蓝牙 SPP、WASAPI Voice Mode 实时推流）。
-- **macOS (Apple Silicon / Intel)**：使用 `bash ./scripts/*.sh`（完整支持 `pbcopy/osascript` 语音写码/对话、CoreGraphics 笔鼠、局域网 Wi-Fi 零配置直连、离线 `SenseVoice` + `Edge-TTS`/离线思思、侧边栏 3D 插件；**需授予辅助功能权限，无线主力推荐同一局域网 Wi-Fi**，PC UIA 审批镜像与 WASAPI Loopback 为 Windows 专属特性，macOS 端由 Antigravity 原生界面直接控制审批）。
+- **macOS (Apple Silicon / Intel)**：使用 `bash ./scripts/*.sh`（完整支持 `pbcopy/osascript` 语音写码/对话、CoreGraphics 笔鼠、局域网 Wi-Fi 零配置直连、离线 `SenseVoice` + `Edge-TTS`/离线思思、侧边栏 3D 插件；**需授予「辅助功能 / macOS 27+ 设备控制和数据访问」权限，无线主力推荐同一局域网 Wi-Fi**，PC UIA 审批镜像与 WASAPI Loopback 为 Windows 专属特性，macOS 端由 Antigravity 原生界面直接控制审批）。
 
 ---
 
@@ -86,7 +86,7 @@ description: >-
 
 ## 阶段四：安装 Host Bridge 与 Antigravity 原生插件
 
-1. 运行一键安装脚本（自动装 Python 依赖、拉取 `SenseVoiceSmall INT8` 离线语音模型、初始化 `config.json`、生成桌面启动器、构建并用 `self_test.mjs` 校验插件后部署至 `~/.gemini/config/plugins/vibe-coding-wand/`）：
+1. 运行一键安装脚本（自动装 Python 依赖、拉取 `SenseVoiceSmall INT8` 离线语音模型——压缩包下载约 **1 GB**、解压后 INT8 权重 228 MB、初始化 `config.json`、生成桌面启动器、构建并用 `self_test.mjs` 校验插件后部署至 `~/.gemini/config/plugins/vibe-coding-wand/`）：
    - **Windows**：
      ```powershell
      powershell -ExecutionPolicy Bypass -File .\scripts\install_pc.ps1
@@ -95,7 +95,17 @@ description: >-
      ```bash
      bash ./scripts/install_mac.sh
      ```
-2. **macOS 额外必需一步**：提示用户前往 **「系统设置 → 隐私与安全性 → 辅助功能 (Accessibility)」** 勾选允许当前终端 / `Python3` / `Antigravity` 控制键盘粘贴与回车发送。
+   > [!NOTE]
+   > 若由 Antigravity Agent 在 macOS 上全程代劳安装：克隆私有仓库、`pip install`、下载 ~1 GB 模型、写入 `~/.gemini/config/plugins/`、`open` 跳转系统设置以及查询真实 `AXIsProcessTrusted` 授权状态均会触发沙盒拦截，请提示用户允许脱离沙盒执行对应命令。
+2. **macOS 额外必需一步（TCC 权限继承规则）**：
+   - 前往 **「系统设置 → 隐私与安全性 → 辅助功能 (Accessibility)」**（**macOS 27+ 已更名为「设备控制和数据访问 (Device Control and Data Access)」**），也可用不受系统改名影响的快捷命令一键跳转：
+     ```bash
+     open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+     ```
+   - **只授权 1 个真正启动 Host Bridge 的上层宿主应用即可（Python 子进程会自动继承，不要一口气全加）**：
+     - 从 Antigravity 侧边栏启动（推荐）：只需添加正在运行的 `/Applications/Antigravity.app`（注意若 `/Applications/` 下同时存在 `Antigravity 中文.app` 等变体，切勿选错）；
+     - 从终端或双击 `START_VIBE_WAND.command` 启动：改为授权对应的终端应用（`Terminal.app` 或 `iTerm.app`）。
+   - **macOS 27+ 重要说明**：从子进程触发 `AXIsProcessTrustedWithOptions` 往往**不会**自动把宿主 `.app` 写入权限列表；请直接点击页面左下角 **`+`** 手动选中 `/Applications/Antigravity.app` 并打开开关。
 3. 提示用户在 **Antigravity 插件管理中重载并启用 `vibe-coding-wand`**，点击左侧栏 **「Vibe 魔棒」** 3D 控制台的 **「🚀 启动 / 唤醒守护服务」**（或双击根目录 Windows `START_VIBE_WAND.bat` / macOS `START_VIBE_WAND.command`）。
 
 ---
