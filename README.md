@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./docs/images/cover.png" alt="Vibe Coding Wand 3D 样机封面" width="100%" />
+</p>
+
 # Vibe Coding Wand · 搜狗糖猫词典笔 S10 (`TR205`) 极客改造开源套件
 
 > 将已停服的 **搜狗糖猫词典笔 S10 (`TR205` / `TMOS 1.5.1` / `RK3326 aarch64`)** **100% 零侵入原厂分区**地改造成 **Antigravity 无线 Vibe Coding 语音魔棒 + 120fps 光学笔鼠 + 桌宠「小反 Agy」HUD**；支持 2 秒一键切回原厂查词模式，并可在本地复活原厂已停服的「问百科（AI问答）」与「对话翻译」。  
@@ -5,7 +9,25 @@
 
 ---
 
-## 核心特性
+## 实机 3D 样机与功能界面一览
+
+> 下图基于自研高精 **Blender Cycles TR205 硬件 3D 样机** 与实机 `170×320` QtQuick OLED HUD 像素级合成，真实还原无线语音写码、充电动效、光学笔鼠与 1:1 同步审批体验。
+
+<p align="center">
+  <img src="./docs/images/ui_showcase_core.png" alt="语音写码、120fps 光学笔鼠与 PC 端 1:1 审批样机展示" width="100%" />
+</p>
+
+<p align="center">
+  <img src="./docs/images/ui_showcase_hud.png" alt="多模型实时额度、对话切换与 TR205 硬件微距" width="100%" />
+</p>
+
+---
+
+## 核心特性与系统架构
+
+<p align="center">
+  <img src="./docs/images/feature_architecture.png" alt="Vibe Coding Wand 四层解耦架构图" width="100%" />
+</p>
 
 1. **零侵入双系统 + 真实 ADB 一键解锁（2 秒无损还原）**：
    - 不拆机、不短接 MaskROM、不改动 `/oem` 与根分区；通过词典笔 **「设置 → 关于本机 → 连续点击序列号 → 通用密码 `741258963`」** 即可打开 `Root ADB`（`PID_0001` → `PID_0011`），利用原厂 `/oem/bin/sg_launch.sh` 预留钩子 `/userdata/system/dicpen` 挂载启动 `/userdata/vibewand/`；
@@ -30,7 +52,19 @@
 
 ---
 
+## 按键定义与人体工学手势图解
+
+<p align="center">
+  <img src="./docs/images/feature_hardware_keys.png" alt="TR205 实体按键与手势定义图解" width="100%" />
+</p>
+
+---
+
 ## 快速安装（Windows / macOS 均支持）
+
+<p align="center">
+  <img src="./docs/images/feature_quickstart.png" alt="5 步极速部署流程与双平台对比" width="100%" />
+</p>
 
 ### 方式一：配合附加 Skill 让 Antigravity 全程引导安装（推荐）
 1. 将本仓库中的 [skills/vibe-coding-wand-setup](./skills/vibe-coding-wand-setup) 复制到你的 Antigravity 全局技能目录 `~/.gemini/config/skills/`（Windows 与 macOS 路径相同，或放入工作区 `.agents/skills/`）；
