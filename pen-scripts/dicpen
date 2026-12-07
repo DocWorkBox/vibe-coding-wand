@@ -1,0 +1,249 @@
+#!/bin/sh
+# /userdata/system/dicpen — Lossless Dual-System Boot & Switcher Wrapper for Sogou S10 (TR205)
+# Invoked automatically by factory `/oem/bin/sg_launch.sh` when present.
+# Removing `/userdata/system/dicpen` immediately restores 100% factory behavior.
+
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/oem/bin
+export XDG_RUNTIME_DIR=/tmp/.xdg
+export QT_QPA_PLATFORM=wayland
+export LD_LIBRARY_PATH=/data/system/lib:/oem/lib:${LD_LIBRARY_PATH}
+export LANG=zh_CN.UTF-8
+
+VW_DIR=/userdata/vibewand
+LOG_DIR=${VW_DIR}/logs
+DAEMON_BIN=${VW_DIR}/vibewandd
+MOUSE_BIN=${VW_DIR}/penmoused
+BT_INIT_SH=${VW_DIR}/bt_sp_init.sh
+
+if [ -f "${VW_DIR}/Main.qml" ]; then
+    QML_MAIN="${VW_DIR}/Main.qml"
+    QML_DIR="${VW_DIR}"
+else
+    QML_MAIN="${VW_DIR}/ui/Main.qml"
+    QML_DIR="${VW_DIR}/ui"
+fi
+
+mkdir -p "${LOG_DIR}"
+
+wake_backlight() {
+    if [ -w /sys/class/backlight/backlight/bl_power ]; then
+        echo 0 >/sys/class/backlight/backlight/bl_power 2>/dev/null || true
+    fi
+    if [ -w /sys/class/backlight/backlight/brightness ]; then
+        echo 200 >/sys/class/backlight/backlight/brightness 2>/dev/null || true
+    fi
+}
+
+wake_backlight
+
+# Fallback to stock dicpen if VibeWand binary or QML is missing
+if [ ! -x "${DAEMON_BIN}" ] || [ ! -f "${QML_MAIN}" ]; then
+    echo "[vibewand] Missing vibewandd or Main.qml, falling back to /oem/bin/dicpen"
+    exec /oem/bin/dicpen
+fi
+
+# 1. Ensure Wi-Fi auto-connects on cold boot in background (never downs wlan0)
+(
+    if [ -f /userdata/cfg/wpa_supplicant.conf ]; then
+        # Wait up to 15s for wlan0 interface to initialize on cold boot
+        w=0
+        while [ ! -d /sys/class/net/wlan0 ] && [ $w -lt 15 ]; do
+            sleep 1
+            w=$((w + 1))
+        done
+
+        if [ -d /sys/class/net/wlan0 ]; then
+            mkdir -p /var/run/wpa_supplicant
+            ifconfig wlan0 up 2>/dev/null || ip link set wlan0 up 2>/dev/null || true
+
+            # Retry up to 5 times to start wpa_supplicant with -D nl80211
+            r=0
+            while [ $r -lt 5 ] && ! pidof wpa_supplicant >/dev/null 2>&1; do
+                /usr/sbin/wpa_supplicant -B -D nl80211 -i wlan0 -c /userdata/cfg/wpa_supplicant.conf >/dev/null 2>&1 \
+                    || wpa_supplicant -B -D nl80211 -i wlan0 -c /userdata/cfg/wpa_supplicant.conf >/dev/null 2>&1 || true
+                sleep 1
+                r=$((r + 1))
+            done
+
+            # Wait up to 15s for WPA COMPLETED state
+            c=0
+            while [ $c -lt 15 ]; do
+                STATE=$(wpa_cli -i wlan0 status 2>/dev/null | grep "^wpa_state=" | cut -d= -f2)
+                if [ "${STATE}" = "COMPLETED" ]; then
+                    break
+                fi
+                sleep 1
+                c=$((c + 1))
+            done
+
+            # Request DHCP lease if wlan0 has no IPv4 or only a 169.254.* link-local address
+            CUR_IP=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+            if [ -z "${CUR_IP}" ]; then
+                CUR_IP=$(ip -4 addr show wlan0 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 | head -n 1)
+            fi
+            case "${CUR_IP}" in
+                ""|169.254.*)
+                    killall -q udhcpc 2>/dev/null || true
+                    udhcpc -i wlan0 -b -q >/dev/null 2>&1 || dhcpcd wlan0 >/dev/null 2>&1 || true
+                    ;;
+            esac
+        fi
+    fi
+) >"${LOG_DIR}/wifi_boot.log" 2>&1 &
+
+# 2. Initialize Bluetooth Classic SPP Channel 1 in background (Wi-Fi coexistence safe)
+if [ -x "${BT_INIT_SH}" ]; then
+    "${BT_INIT_SH}" >"${LOG_DIR}/bt_init.log" 2>&1 &
+fi
+
+# 3. Ensure Sogou local offline TTS service (/tmp/sgxserver.socket.tts) is warm
+ensure_sogou_tts() {
+    if [ ! -S /tmp/sgxserver.socket.tts ]; then
+        if [ -x /oem/bin/sgxserver ] && ! pidof sgxserver >/dev/null 2>&1; then
+            (cd /oem/bin && /oem/bin/sgxserver >"${LOG_DIR}/sgxserver.log" 2>&1 &)
+        fi
+    fi
+}
+
+kill_other_dicpen() {
+    MY_PID=$$
+    for p in $(pidof dicpen 2>/dev/null); do
+        if [ "$p" != "$MY_PID" ]; then
+            kill "$p" 2>/dev/null || true
+        fi
+    done
+}
+
+cleanup_vibewand_procs() {
+    killall -q qmlscene 2>/dev/null || true
+    killall -q penmoused 2>/dev/null || true
+    for p in $(pidof vibewandd 2>/dev/null); do
+        kill "$p" 2>/dev/null || true
+    done
+}
+
+# Wait for Weston Wayland socket
+while [ ! -e "${XDG_RUNTIME_DIR}/wayland-0" ]; do
+    sleep 0.1
+done
+
+MODE="wand"
+rm -f /tmp/vibewand_switch_stock /tmp/vibewand_cmd_stock /tmp/vibewand_cmd_wand
+
+while :; do
+    if [ "${MODE}" = "wand" ]; then
+        echo "[vibewand] Entering Vibe Coding Wand mode..."
+        cleanup_vibewand_procs
+        kill_other_dicpen
+        ensure_sogou_tts
+        rm -f /tmp/vibewand_switch_stock /tmp/vibewand_cmd_stock
+
+        # Start Rust hardware daemon
+        "${DAEMON_BIN}" >"${LOG_DIR}/vibewandd.log" 2>&1 &
+        DAEMON_PID=$!
+
+        # Start optical pen mouse daemon if installed
+        MOUSE_PID=""
+        if [ -x "${MOUSE_BIN}" ]; then
+            "${MOUSE_BIN}" >"${LOG_DIR}/penmoused.log" 2>&1 &
+            MOUSE_PID=$!
+        fi
+
+        sleep 0.25
+
+        # Ensure TR205 LCD backlight is ON and launch 320x170 fullscreen Wayland QML HUD
+        wake_backlight
+        (cd "${QML_DIR}" && exec /usr/bin/qmlscene --fullscreen "${QML_MAIN}") >"${LOG_DIR}/qmlscene.log" 2>&1 &
+        QML_PID=$!
+
+        # Supervise VibeWand session until switch to stock OS is requested
+        while :; do
+            if [ -f /tmp/vibewand_switch_stock ]; then
+                rm -f /tmp/vibewand_switch_stock
+                MODE="stock"
+                break
+            fi
+
+            if ! kill -0 "${DAEMON_PID}" 2>/dev/null; then
+                wait "${DAEMON_PID}" 2>/dev/null
+                RC=$?
+                if [ "${RC}" = "42" ] || [ -f /tmp/vibewand_switch_stock ]; then
+                    rm -f /tmp/vibewand_switch_stock
+                    MODE="stock"
+                    break
+                fi
+                echo "[vibewand] vibewandd exited (${RC}), restarting..."
+                "${DAEMON_BIN}" >>"${LOG_DIR}/vibewandd.log" 2>&1 &
+                DAEMON_PID=$!
+            fi
+
+            if ! kill -0 "${QML_PID}" 2>/dev/null; then
+                if [ -f /tmp/vibewand_switch_stock ]; then
+                    rm -f /tmp/vibewand_switch_stock
+                    MODE="stock"
+                    break
+                fi
+                sleep 0.3
+                wake_backlight
+                (cd "${QML_DIR}" && exec /usr/bin/qmlscene --fullscreen "${QML_MAIN}") >>"${LOG_DIR}/qmlscene.log" 2>&1 &
+                QML_PID=$!
+            fi
+
+            sleep 0.3
+        done
+
+        cleanup_vibewand_procs
+        if [ -n "${MOUSE_PID}" ]; then
+            kill "${MOUSE_PID}" 2>/dev/null || true
+        fi
+    else
+        echo "[vibewand] Entering Stock Sogou Dicpen mode (4x Vol+/Vol- or Hold Vol- 3s or Tip+Vol+ 1.5s to return)..."
+        cleanup_vibewand_procs
+        rm -f /tmp/vibewand_cmd_wand
+
+        # Launch original factory dictionary pen app with backlight ON
+        wake_backlight
+        /oem/bin/dicpen >"${LOG_DIR}/stock_dicpen.log" 2>&1 &
+        STOCK_PID=$!
+
+        # Launch ultra-lightweight evdev watcher (4x Vol+/Vol- | Hold Vol- 3s | Tip+Vol+ 1.5s)
+        "${DAEMON_BIN}" --watch-return >"${LOG_DIR}/watch_return.log" 2>&1 &
+        WATCH_PID=$!
+
+        while :; do
+            if [ -f /tmp/vibewand_cmd_wand ]; then
+                rm -f /tmp/vibewand_cmd_wand
+                MODE="wand"
+                break
+            fi
+
+            if ! kill -0 "${WATCH_PID}" 2>/dev/null; then
+                wait "${WATCH_PID}" 2>/dev/null
+                WRC=$?
+                if [ "${WRC}" = "0" ]; then
+                    echo "[vibewand] Hotkey combo detected! Switching back to VibeWand..."
+                    MODE="wand"
+                    break
+                fi
+                sleep 1
+                "${DAEMON_BIN}" --watch-return >>"${LOG_DIR}/watch_return.log" 2>&1 &
+                WATCH_PID=$!
+            fi
+
+            if ! kill -0 "${STOCK_PID}" 2>/dev/null; then
+                echo "[vibewand] Stock dicpen exited, restarting stock dicpen..."
+                sleep 0.5
+                /oem/bin/dicpen >>"${LOG_DIR}/stock_dicpen.log" 2>&1 &
+                STOCK_PID=$!
+            fi
+
+            sleep 0.3
+        done
+
+        kill "${WATCH_PID}" 2>/dev/null || true
+        kill "${STOCK_PID}" 2>/dev/null || true
+        kill_other_dicpen
+        sleep 0.3
+        "${DAEMON_BIN}" --tts-test "已切回魔棒模式" >/dev/null 2>&1 &
+    fi
+done

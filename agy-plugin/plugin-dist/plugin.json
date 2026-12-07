@@ -1,0 +1,13 @@
+{
+  "name": "vibe-coding-wand",
+  "displayName": "Vibe 魔棒 (Vibe Coding Wand)",
+  "version": "1.0.0",
+  "author": "Vibe Coding Wand Team",
+  "description": "搜狗糖猫词典笔 S10 变身 Vibe Coding 语音魔棒与光学笔鼠：原生左侧边栏与右侧分栏控制台、桌宠「小反 Agy」状态联动、TTS 音色切换、SenseVoice 极速听写、危险命令触控审批与订阅额度实时追踪。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 Vibe 魔棒控制台查看当前词典笔连接状态、电量和语音历史",
+    "把 Vibe 魔棒语音播报音色切换为桌宠元气少女晓伊并试听",
+    "校准当前 Antigravity 订阅剩余额度百分比并同步到魔棒屏幕"
+  ]
+}

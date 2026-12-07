@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="bgBadge" x1="28" y1="28" x2="228" y2="228" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B1F2A"/>
+      <stop offset="55%" stop-color="#12151E"/>
+      <stop offset="100%" stop-color="#261C17"/>
+    </linearGradient>
+    <linearGradient id="copperRim" x1="32" y1="28" x2="224" y2="228" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DCE6F2" stop-opacity="0.85"/>
+      <stop offset="50%" stop-color="#E59A59" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#B86B35" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="wandShaft" x1="68" y1="188" x2="184" y2="72" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8A4F26"/>
+      <stop offset="45%" stop-color="#D98A4E"/>
+      <stop offset="82%" stop-color="#F6C892"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <radialGradient id="tipGlow" cx="178" cy="78" r="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF4DC" stop-opacity="0.95"/>
+      <stop offset="40%" stop-color="#F0A35E" stop-opacity="0.55"/>
+      <stop offset="75%" stop-color="#7CC6FE" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#7CC6FE" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- 10% baked-in margin: 28..228 inside 256x256 -->
+  <rect x="28" y="28" width="200" height="200" rx="46" fill="url(#bgBadge)" stroke="url(#copperRim)" stroke-width="5"/>
+
+  <!-- Subtle anti-gravity orbital ring -->
+  <ellipse cx="128" cy="132" rx="72" ry="30" transform="rotate(-32 128 132)" stroke="#DCE6F2" stroke-opacity="0.28" stroke-width="2.5" stroke-dasharray="6 6"/>
+  <ellipse cx="128" cy="132" rx="58" ry="22" transform="rotate(-32 128 132)" stroke="#E59A59" stroke-opacity="0.45" stroke-width="2"/>
+
+  <!-- Tip glow -->
+  <circle cx="176" cy="80" r="52" fill="url(#tipGlow)"/>
+
+  <!-- Soundwave / Vibe Coding arcs -->
+  <path d="M70 112C76 94 90 80 108 74" stroke="#8ECAE6" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.85"/>
+  <path d="M58 102C66 78 86 60 110 52" stroke="#DCE6F2" stroke-width="3.5" stroke-linecap="round" stroke-opacity="0.45"/>
+
+  <!-- Magic Wand / S10 Pen Body -->
+  <g transform="rotate(-45 126 130)">
+    <rect x="64" y="121" width="116" height="18" rx="9" fill="url(#wandShaft)" stroke="#FFF3E2" stroke-opacity="0.5" stroke-width="1.5"/>
+    <!-- Copper grip ring -->
+    <rect x="92" y="121" width="12" height="18" fill="#5A3319" fill-opacity="0.65"/>
+    <!-- Optical nib highlight -->
+    <rect x="164" y="121" width="18" height="18" rx="6" fill="#FFF8EB"/>
+  </g>
+
+  <!-- Four-point star at wand tip -->
+  <path d="M178 48L184.5 69.5L206 76L184.5 82.5L178 104L171.5 82.5L150 76L171.5 69.5L178 48Z" fill="#FFF9EE"/>
+  <!-- Accent sparkles -->
+  <path d="M136 58L138.8 66.2L147 69L138.8 71.8L136 80L133.2 71.8L125 69L133.2 66.2L136 58Z" fill="#8ECAE6"/>
+  <path d="M196 114L198.4 120.6L205 123L198.4 125.4L196 132L193.6 125.4L187 123L193.6 120.6L196 114Z" fill="#F3B37A"/>
+  <circle cx="88" cy="186" r="4.5" fill="#E59A59"/>
+</svg>

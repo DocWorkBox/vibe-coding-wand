@@ -1,0 +1,27 @@
+# Large downloaded/runtime assets & personal backups (never commit!)
+backups/
+tools/
+host-bridge/models/
+host-bridge/config.json
+host-bridge/*.log
+agy-hooks/vibewand_quota.json
+*.log
+
+# Build outputs & caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+pen-daemon/target/
+pen-mouse/target/
+agy-plugin/node_modules/
+agy-plugin/plugin-dist/bin/
+agy-plugin/plugin-dist/hooks.json
+agy-plugin/plugin-dist/mcp_config.json
+agy-plugin/plugin-dist/rules/
+agy-plugin/blender/*.blend*
+agy-plugin/blender/renders/
+
+# User generated root launchers
+START_VIBE_WAND.bat
+*.tmp

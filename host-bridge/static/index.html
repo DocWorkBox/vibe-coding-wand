@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vibe Coding Wand · Host Bridge Console</title>
+  <style>
+    :root {
+      --bg-base: #0b0d11;
+      --bg-panel: #12161d;
+      --bg-elev: #181d27;
+      --bg-input: #0e1218;
+      --border: #252d3b;
+      --border-hi: #384459;
+      --platinum: #e6ecf5;
+      --muted: #8b97ab;
+      --copper: #e08b4f;
+      --copper-dim: rgba(224, 139, 79, 0.16);
+      --emerald: #2fd089;
+      --emerald-dim: rgba(47, 208, 137, 0.15);
+      --coral: #f06464;
+      --coral-dim: rgba(240, 100, 100, 0.16);
+      --ice: #6cb6ff;
+      --radius: 12px;
+      --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+      --sans: "Inter", "Segoe UI", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at 15% 0%, #171d28 0%, var(--bg-base) 55%);
+      color: var(--platinum);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      min-height: 100vh;
+      padding: 20px 24px 40px;
+    }
+    .container { max-width: 1260px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+
+    /* Top Header */
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px 18px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-dot {
+      width: 12px; height: 12px; border-radius: 50%; background: var(--copper);
+      box-shadow: 0 0 12px var(--copper);
+    }
+    .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.4px; }
+    .brand span { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+
+    .badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+      border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: var(--bg-elev); border: 1px solid var(--border); color: var(--platinum);
+    }
+    .pill.online { background: var(--emerald-dim); border-color: rgba(47,208,137,0.45); color: var(--emerald); }
+    .pill.offline { background: rgba(139,151,171,0.1); color: var(--muted); }
+    .pill.copper { background: var(--copper-dim); border-color: rgba(224,139,79,0.45); color: var(--copper); }
+
+    /* Grid Layout */
+    .grid-2 { display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 18px; }
+    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 18px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .card-title {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;
+      color: var(--muted); border-bottom: 1px solid var(--border); padding-bottom: 10px;
+    }
+
+    /* Approval Alert Banner */
+    #approvalBox {
+      display: none; background: linear-gradient(135deg, rgba(224,139,79,0.18), rgba(240,100,100,0.12));
+      border: 1.5px solid var(--copper); border-radius: var(--radius); padding: 16px 20px;
+      gap: 12px; flex-direction: column;
+    }
+    #approvalBox.active { display: flex; }
+    .apr-cmd {
+      font-family: var(--mono); font-size: 13px; padding: 10px 12px;
+      background: rgba(0,0,0,0.45); border-radius: 8px; border: 1px solid var(--border-hi);
+      word-break: break-all; color: #ffd9be;
+    }
+
+    /* Virtual 320x170 Pen HUD Preview */
+    .hud-wrap {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .hud-screen {
+      width: 340px; min-height: 176px; background: #07090c;
+      border: 2px solid #2e3748; border-radius: 14px; padding: 12px 14px;
+      display: flex; flex-direction: column; justify-content: space-between;
+      box-shadow: inset 0 0 24px rgba(0,0,0,0.7), 0 8px 24px rgba(0,0,0,0.45);
+      flex-shrink: 0;
+    }
+    .hud-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); }
+    .hud-mode {
+      padding: 2px 8px; border-radius: 99px; background: var(--copper-dim);
+      color: var(--copper); font-weight: 700;
+    }
+    .hud-quota-bar {
+      height: 7px; background: #1c2330; border-radius: 99px; overflow: hidden; margin: 6px 0 4px;
+    }
+    .hud-quota-fill {
+      height: 100%; background: linear-gradient(90deg, var(--copper), #f4b278);
+      transition: width 0.25s ease;
+    }
+    .hud-focus { font-size: 12px; font-weight: 600; color: var(--platinum); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hud-last { font-size: 11.5px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+    /* Controls & Inputs */
+    .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .field { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 180px; }
+    .field label { font-size: 12px; color: var(--muted); }
+    input[type="text"], input[type="password"], input[type="number"], select {
+      background: var(--bg-input); border: 1px solid var(--border); color: var(--platinum);
+      border-radius: 8px; padding: 8px 11px; font-size: 13px; font-family: inherit; outline: none;
+    }
+    input:focus, select:focus { border-color: var(--copper); }
+    input[type="range"] { accent-color: var(--copper); flex: 1; cursor: pointer; }
+
+    button {
+      background: var(--bg-elev); color: var(--platinum); border: 1px solid var(--border-hi);
+      border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    button:hover { border-color: var(--copper); color: #fff; }
+    button.primary { background: var(--copper); border-color: var(--copper); color: #0b0d11; }
+    button.primary:hover { filter: brightness(1.08); }
+    button.allow { background: var(--emerald); border-color: var(--emerald); color: #06150e; font-size: 14px; padding: 9px 20px; }
+    button.deny { background: var(--coral); border-color: var(--coral); color: #1b0606; font-size: 14px; padding: 9px 20px; }
+
+    .toggle { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; user-select: none; }
+    .toggle input { width: 16px; height: 16px; accent-color: var(--copper); }
+
+    /* Feeds */
+    .feed {
+      display: flex; flex-direction: column; gap: 8px; max-height: 290px; overflow-y: auto;
+      padding-right: 4px;
+    }
+    .feed-item {
+      background: var(--bg-input); border: 1px solid var(--border); border-radius: 8px;
+      padding: 9px 12px; font-size: 12.5px;
+    }
+    .feed-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; font-family: var(--mono); margin-bottom: 3px; }
+    .toast {
+      position: fixed; right: 22px; bottom: 22px; background: var(--bg-elev);
+      border: 1px solid var(--copper); color: var(--platinum); padding: 10px 16px;
+      border-radius: 10px; font-size: 13px; display: none; z-index: 99;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <div>
+          <h1>VIBE CODING WAND · 电脑端桥接控制台</h1>
+          <span>HTTP 127.0.0.1:8765 · TCP :8766 · UDP发现 :8767 · 光学笔鼠 :8768 · BT RFCOMM Ch1</span>
+        </div>
+      </div>
+      <div class="badges">
+        <div id="connBadge" class="pill offline">● 魔棒未连接</div>
+        <div id="batBadge" class="pill">🔋 --%</div>
+        <div id="asrBadge" class="pill copper">ASR 加载中</div>
+        <div id="mouseBadge" class="pill">🖱 笔鼠待机 (0)</div>
+        <button onclick="triggerAdbReverse()">⚡ 一键 USB ADB 映射</button>
+      </div>
+    </header>
+
+    <!-- Live Approval Popup -->
+    <section id="approvalBox">
+      <div class="row" style="justify-content: space-between;">
+        <strong style="color: var(--copper); font-size: 15px;">⚠ 挂起高危操作审批请求（魔棒触控屏与本页面同步响应）</strong>
+        <span id="aprMeta" style="font-family: var(--mono); font-size: 12px; color: var(--muted);"></span>
+      </div>
+      <div id="aprSummary" style="font-weight: 600;"></div>
+      <div id="aprCmd" class="apr-cmd"></div>
+      <div class="row">
+        <button class="allow" onclick="resolvePending('allow')">✓ 批准执行 (Allow)</button>
+        <button class="deny" onclick="resolvePending('deny')">✕ 拒绝拦截 (Deny)</button>
+      </div>
+    </section>
+
+    <!-- Row 1: HUD Mirror + Quota Calibration & Quick Switches -->
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-title">
+          <span>魔棒 320×170 实时屏幕镜像 &amp; 订阅额度校准</span>
+          <span id="peerLabel" style="font-family: var(--mono); font-size: 11px;"></span>
+        </div>
+        <div class="hud-wrap">
+          <div class="hud-screen">
+            <div class="hud-top">
+              <span id="hudMode" class="hud-mode">⚡ 音量+ 写码</span>
+              <span id="hudTransport">OFFLINE</span>
+              <span id="hudBattery">100%</span>
+            </div>
+            <div>
+              <div style="display:flex; justify-content:space-between; font-size:11px;">
+                <span id="hudModel" style="color:var(--ice); font-family:var(--mono);">gemini-2.5-pro</span>
+                <span id="hudQuotaLabel">余量 85%</span>
+              </div>
+              <div class="hud-quota-bar"><div id="hudQuotaFill" class="hud-quota-fill" style="width:85%"></div></div>
+            </div>
+            <div id="hudFocus" class="hud-focus">Vibe Coding 魔棒就绪</div>
+            <div id="hudLast" class="hud-last">按住音量+口述写码 · 按住音量-连续对话 · 压住笔尖当鼠标</div>
+          </div>
+
+          <div style="flex:1; min-width: 220px; display:flex; flex-direction:column; gap:12px;">
+            <div>
+              <label style="font-size:12px; color:var(--muted);">校准当前 Antigravity 订阅剩余总额度：<strong id="calVal" style="color:var(--copper);">85%</strong></label>
+              <div class="row" style="margin-top:6px;">
+                <input id="quotaSlider" type="range" min="0" max="100" value="85" oninput="document.getElementById('calVal').textContent=this.value+'%'" />
+                <button class="primary" onclick="calibrateQuota()">同步校准</button>
+              </div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="chkApproveAll" onchange="saveQuickToggles()" />
+              <span>开启「全命令魔棒审批模式」</span>
+            </label>
+            <label class="toggle">
+              <input type="checkbox" id="chkAutoEnter" onchange="saveQuickToggles()" />
+              <span>音量+ 写码输入后自动敲击回车 (Auto-Enter)</span>
+            </label>
+            <div>
+              <label style="font-size:12px; color:var(--muted);">笔尖光学鼠标灵敏度：<strong id="sensVal">1.0x</strong></label>
+              <div class="row" style="margin-top:4px;">
+                <input id="sensSlider" type="range" min="0.3" max="3.0" step="0.1" value="1.0"
+                  oninput="document.getElementById('sensVal').textContent=parseFloat(this.value).toFixed(1)+'x'"
+                  onchange="saveQuickToggles()" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Test Bench -->
+      <section class="card">
+        <div class="card-title">
+          <span>联调测试台（审批弹窗 · 双模 TTS · 连续对话）</span>
+          <span id="chatMemBadge" style="font-size:11px; color:var(--copper);">多轮记忆: 0 轮</span>
+        </div>
+        <div class="row">
+          <button class="primary" onclick="testApprovalPopup()">🛡 测试发送魔棒审批弹窗</button>
+          <button onclick="clearChatMemory()">🧹 清空连续对话上下文</button>
+        </div>
+
+        <div class="field">
+          <label>🎙 一键切换 TTS 播报音色（支持语音指令：“切换音色为晓伊/云希/思思”）</label>
+          <div class="row">
+            <select id="quickVoiceSelect" onchange="onQuickVoiceChange()" style="flex:1;">
+              <option value="sogou_sisi">词典笔原生离线 · 思思 (Sogou Offline &lt;50ms)</option>
+              <option value="zh-CN-XiaoyiNeural">桌宠元气少女 · 晓伊 (zh-CN-XiaoyiNeural) ★小反推荐</option>
+              <option value="zh-CN-XiaoxiaoNeural">自然温柔女声 · 晓晓 (zh-CN-XiaoxiaoNeural)</option>
+              <option value="zh-CN-YunxiNeural">清朗极客男声 · 云希 (zh-CN-YunxiNeural)</option>
+              <option value="zh-CN-YunjianNeural">沉稳播音男声 · 云健 (zh-CN-YunjianNeural)</option>
+              <option value="zh-CN-liaoning-XiaobeiNeural">快乐东北话 · 晓北 (zh-CN-liaoning-XiaobeiNeural)</option>
+              <option value="custom">自定义任意 Edge-TTS 音色 ID...</option>
+            </select>
+            <input id="customVoiceInput" type="text" placeholder="如 zh-TW-HsiaoChenNeural" style="display:none; width:210px;" onchange="applyCustomVoice()" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>测试魔棒语音播报 (TTS)</label>
+          <div class="row">
+            <input id="ttsInput" type="text" value="小反已就位，当前剩余额度百分之八十五，随时开始写代码！" style="flex:1;" />
+            <button class="primary" onclick="testActiveVoice()">🔊 用当前音色试听</button>
+            <button onclick="testTTS('pen_offline')">思思离线</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>模拟语音指令 / 提问（验证光标输入与本地 Antigravity 状态问答）</label>
+          <div class="row">
+            <input id="pttTextInput" type="text" value="现在还剩多少额度？最近改了什么文件？" style="flex:1;" />
+            <button onclick="testPTT('agent_chat')">🎙 发给 Agent 对话</button>
+            <button onclick="testPTT('code_input')">⚡ 模拟写码输入</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Row 2: Configuration & Sogou Revival -->
+    <section class="card">
+      <div class="card-title">
+        <span>无线通道、蓝牙 RFCOMM、大模型 API Key 与原厂词典复活配置</span>
+        <span id="btStatusLabel" style="font-family:var(--mono); font-size:11px;">BT: idle</span>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>词典笔蓝牙 MAC 地址 (无 Wi-Fi 自动走 RFCOMM 通道 1)</label>
+          <input id="cfgBtMac" type="text" placeholder="例如 AA:BB:CC:DD:EE:FF" />
+        </div>
+        <div class="field">
+          <label>本地语音识别引擎 (ASR)</label>
+          <select id="cfgAsr">
+            <option value="auto">自动优选 (SenseVoice int8 极速 / Whisper)</option>
+            <option value="sherpa_sensevoice">sherpa-onnx SenseVoice (中英混说毫秒级)</option>
+            <option value="faster_whisper">faster-whisper (CTranslate2 int8)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>默认语音播报通道 (TTS)</label>
+          <select id="cfgTts">
+            <option value="pen_offline">词典笔离线「思思」TTS (零流量秒播)</option>
+            <option value="host_edgetts">电脑端 Edge-TTS 16kHz WAV 流式推送</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>魔棒断线时审批策略</label>
+          <select id="cfgOfflineFallback">
+            <option value="ask">立即交回 Antigravity 原生界面 (ask)</option>
+            <option value="allow">自动放行 (allow)</option>
+            <option value="deny">自动拒绝 (deny)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label>GEMINI_API_KEY (可选，用于自由对话与口语润色)</label>
+          <input id="cfgGeminiKey" type="password" placeholder="留空保持现有配置或环境变量" />
+        </div>
+        <div class="field">
+          <label>OPENAI_API_KEY (可选，支持兼容接口)</label>
+          <input id="cfgOpenaiKey" type="password" placeholder="sk-..." />
+        </div>
+        <div class="field">
+          <label>OpenAI Base URL</label>
+          <input id="cfgOpenaiBase" type="text" placeholder="https://api.openai.com/v1" />
+        </div>
+        <div style="display:flex; align-items:flex-end; gap:8px;">
+          <button class="primary" onclick="saveFullConfig()">保存配置</button>
+        </div>
+      </div>
+
+      <div class="row" style="justify-content:space-between; padding-top:6px; border-top:1px solid var(--border);">
+        <div style="font-size:12.5px; color:var(--muted);">
+          <strong>原厂词典笔「AI问答 / 对话翻译」停服复活服务联动：</strong>
+          <span id="revivalStatusText">检测中...</span>
+        </div>
+        <div class="row">
+          <button onclick="controlRevival('start')">启动原厂复活服务</button>
+          <button onclick="controlRevival('stop')">停止</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 3: History & Logs -->
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-title"><span>语音输入 &amp; Agent 对话历史记录</span></div>
+        <div id="voiceFeed" class="feed"></div>
+      </section>
+      <section class="card">
+        <div class="card-title"><span>审批记录 &amp; 三通道通信实时日志</span></div>
+        <div id="logFeed" class="feed"></div>
+      </section>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let currentApprovalId = null;
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, 2800);
+    }
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function renderStatus(st) {
+      if (!st) return;
+      const connBadge = document.getElementById('connBadge');
+      if (st.connected) {
+        connBadge.className = 'pill online';
+        connBadge.textContent = `● 已连接 (${String(st.transport).toUpperCase()})`;
+      } else {
+        connBadge.className = 'pill offline';
+        connBadge.textContent = '● 魔棒离线待机';
+      }
+      document.getElementById('batBadge').textContent = `🔋 ${st.battery ?? '--'}%`;
+      document.getElementById('asrBadge').textContent = st.asr_ready ? `ASR: ${st.asr_backend}` : `ASR 预热中`;
+      const m = st.mouse || {};
+      const mBadge = document.getElementById('mouseBadge');
+      mBadge.className = m.active ? 'pill online' : 'pill';
+      mBadge.textContent = m.active ? `🖱 笔鼠滑动中 (${m.packets_rx})` : `🖱 笔鼠 :${m.udp_port || 8768} (${m.packets_rx || 0})`;
+
+      document.getElementById('peerLabel').textContent = st.peer ? `${st.device} @ ${st.peer}` : '等待词典笔连入...';
+      document.getElementById('btStatusLabel').textContent = `BT: ${st.bt_status || 'idle'}`;
+      document.getElementById('chatMemBadge').textContent = `多轮记忆: ${st.chat_turns_in_memory || 0} 轮`;
+
+      // HUD mirror
+      const hs = st.state || {};
+      document.getElementById('hudMode').textContent = st.mode === 'agent_chat' ? '🎙 音量- 对话' : '⚡ 音量+ 写码';
+      document.getElementById('hudTransport').textContent = String(st.transport || 'offline').toUpperCase();
+      document.getElementById('hudBattery').textContent = `${st.battery ?? 100}%`;
+      document.getElementById('hudModel').textContent = hs.model || 'auto';
+      const pct = Math.max(0, Math.min(100, Number(hs.quota_pct ?? 85)));
+      document.getElementById('hudQuotaLabel').textContent = hs.quota_label || `余量 ${pct}%`;
+      document.getElementById('hudQuotaFill').style.width = `${pct}%`;
+      document.getElementById('hudFocus').textContent = hs.focus || '待命';
+      document.getElementById('hudLast').textContent = hs.last_text || '';
+
+      document.getElementById('chkApproveAll').checked = !!st.approve_all_commands;
+      document.getElementById('chkAutoEnter').checked = !!st.auto_enter;
+      syncVoiceDropdown(st.tts_mode, st.edge_tts_voice);
+      if (m.sensitivity) {
+        document.getElementById('sensSlider').value = m.sensitivity;
+        document.getElementById('sensVal').textContent = Number(m.sensitivity).toFixed(1) + 'x';
+      }
+
+      // Sogou revival
+      const rev = st.sogou_revival || {};
+      const revEl = document.getElementById('revivalStatusText');
+      if (rev.running) {
+        revEl.innerHTML = `<span style="color:var(--emerald);">运行中 (PID ${rev.pid})</span>`;
+      } else if (rev.script_exists) {
+        revEl.textContent = `脚本已就绪 (${rev.script_path})，可一键启动`;
+      } else {
+        revEl.textContent = `等待 sogou-revival 模块落盘 (${rev.script_path})`;
+      }
+
+      // Pending approvals
+      const pending = st.pending_approvals || [];
+      const box = document.getElementById('approvalBox');
+      if (pending.length > 0) {
+        const p = pending[0];
+        currentApprovalId = p.id;
+        box.classList.add('active');
+        document.getElementById('aprMeta').textContent = `ID: ${p.id} · 工具: ${p.tool} · 剩余 ${p.remaining_s}s`;
+        document.getElementById('aprSummary').textContent = p.summary || p.tool;
+        document.getElementById('aprCmd').textContent = p.command || '(无命令参数)';
+      } else {
+        currentApprovalId = null;
+        box.classList.remove('active');
+      }
+    }
+
+    function prependVoiceItem(item) {
+      const feed = document.getElementById('voiceFeed');
+      const div = document.createElement('div');
+      div.className = 'feed-item';
+      if (item.mode === 'agent_chat') {
+        div.innerHTML = `<div class="feed-meta"><span>🎙 [Agent对话] ${escapeHtml(item.ts)}</span><span>ASR ${item.asr_latency_ms}ms · ${escapeHtml(item.agent_source)}</span></div>
+          <div><strong>问：</strong>${escapeHtml(item.text)}</div>
+          <div style="color:var(--copper); margin-top:3px;"><strong>答：</strong>${escapeHtml(item.reply)}</div>`;
+      } else {
+        div.innerHTML = `<div class="feed-meta"><span>⚡ [写码输入] ${escapeHtml(item.ts)}</span><span>${item.asr_latency_ms}ms · ${escapeHtml(item.asr_backend)}</span></div>
+          <div>${escapeHtml(item.text)}</div>`;
+      }
+      feed.prepend(div);
+    }
+
+    function prependLogItem(entry) {
+      const feed = document.getElementById('logFeed');
+      const div = document.createElement('div');
+      div.className = 'feed-item';
+      div.innerHTML = `<div class="feed-meta"><span>${escapeHtml(entry.ts)}</span></div><div>${escapeHtml(entry.message)}</div>`;
+      feed.prepend(div);
+    }
+
+    async function loadConfig() {
+      const r = await fetch('/api/config');
+      const j = await r.json();
+      if (!j.ok) return;
+      const c = j.config;
+      document.getElementById('cfgBtMac').value = c.bt_mac || '';
+      document.getElementById('cfgAsr').value = c.asr_engine || 'auto';
+      document.getElementById('cfgTts').value = c.tts_mode || 'pen_offline';
+      document.getElementById('cfgOfflineFallback').value = c.offline_approval_fallback || 'ask';
+      document.getElementById('cfgOpenaiBase').value = c.openai_base_url || 'https://api.openai.com/v1';
+      document.getElementById('quotaSlider').value = c.quota_calibrated_pct ?? 85;
+      document.getElementById('calVal').textContent = (c.quota_calibrated_pct ?? 85) + '%';
+    }
+
+    async function saveQuickToggles() {
+      await fetch('/api/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          approve_all_commands: document.getElementById('chkApproveAll').checked,
+          auto_enter: document.getElementById('chkAutoEnter').checked,
+          mouse_sensitivity: parseFloat(document.getElementById('sensSlider').value)
+        })
+      });
+      showToast('快捷开关已更新');
+    }
+
+    async function saveFullConfig() {
+      const patch = {
+        bt_mac: document.getElementById('cfgBtMac').value.trim(),
+        asr_engine: document.getElementById('cfgAsr').value,
+        tts_mode: document.getElementById('cfgTts').value,
+        offline_approval_fallback: document.getElementById('cfgOfflineFallback').value,
+        openai_base_url: document.getElementById('cfgOpenaiBase').value.trim()
+      };
+      const gk = document.getElementById('cfgGeminiKey').value.trim();
+      const ok = document.getElementById('cfgOpenaiKey').value.trim();
+      if (gk) patch.gemini_api_key = gk;
+      if (ok) patch.openai_api_key = ok;
+
+      const r = await fetch('/api/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(patch)
+      });
+      const j = await r.json();
+      if (j.ok) {
+        document.getElementById('cfgGeminiKey').value = '';
+        document.getElementById('cfgOpenaiKey').value = '';
+        showToast('配置已持久化保存');
+      } else {
+        showToast('保存失败: ' + (j.error || '未知错误'));
+      }
+    }
+
+    async function calibrateQuota() {
+      const pct = parseInt(document.getElementById('quotaSlider').value, 10);
+      const r = await fetch('/api/quota/calibrate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({quota_pct: pct})
+      });
+      const j = await r.json();
+      if (j.ok) showToast(`已同步订阅余量：${j.quota_label}`);
+    }
+
+    async function testApprovalPopup() {
+      showToast('已发起模拟高危命令审批请求（可在魔棒触控屏或上方横幅点击）');
+      const r = await fetch('/api/approval', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          tool: 'run_command',
+          summary: '推送分支到远端仓库并清理临时构建产物',
+          command: 'git push origin main && Remove-Item -Recurse ./dist_tmp',
+          timeout: 35,
+          force_console: true
+        })
+      });
+      const j = await r.json();
+      showToast(`审批结果: ${String(j.decision).toUpperCase()} (${j.reason})`);
+    }
+
+    async function resolvePending(decision) {
+      if (!currentApprovalId) return;
+      await fetch(`/api/approval/${encodeURIComponent(currentApprovalId)}/resolve`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({decision})
+      });
+    }
+
+    const PRESET_VOICES = [
+      'zh-CN-XiaoyiNeural',
+      'zh-CN-XiaoxiaoNeural',
+      'zh-CN-YunxiNeural',
+      'zh-CN-YunjianNeural',
+      'zh-CN-liaoning-XiaobeiNeural'
+    ];
+
+    function syncVoiceDropdown(ttsMode, edgeVoice) {
+      const sel = document.getElementById('quickVoiceSelect');
+      const cust = document.getElementById('customVoiceInput');
+      if (!sel || document.activeElement === sel || document.activeElement === cust) return;
+      if (ttsMode === 'pen_offline') {
+        sel.value = 'sogou_sisi';
+        cust.style.display = 'none';
+      } else if (PRESET_VOICES.includes(edgeVoice)) {
+        sel.value = edgeVoice;
+        cust.style.display = 'none';
+      } else {
+        sel.value = 'custom';
+        cust.style.display = 'inline-block';
+        if (edgeVoice) cust.value = edgeVoice;
+      }
+      const cfgTts = document.getElementById('cfgTts');
+      if (cfgTts && document.activeElement !== cfgTts) cfgTts.value = ttsMode || 'pen_offline';
+    }
+
+    async function onQuickVoiceChange() {
+      const val = document.getElementById('quickVoiceSelect').value;
+      const cust = document.getElementById('customVoiceInput');
+      if (val === 'sogou_sisi') {
+        cust.style.display = 'none';
+        await fetch('/api/config', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({tts_mode: 'pen_offline'})
+        });
+        document.getElementById('cfgTts').value = 'pen_offline';
+        showToast('已切换为：词典笔原生离线 · 思思 (<50ms)');
+      } else if (val === 'custom') {
+        cust.style.display = 'inline-block';
+        cust.focus();
+      } else {
+        cust.style.display = 'none';
+        await fetch('/api/config', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({tts_mode: 'host_edgetts', edge_tts_voice: val})
+        });
+        document.getElementById('cfgTts').value = 'host_edgetts';
+        showToast(`已切换音色为：${val}`);
+      }
+    }
+
+    async function applyCustomVoice() {
+      const v = document.getElementById('customVoiceInput').value.trim();
+      if (!v) return;
+      await fetch('/api/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({tts_mode: 'host_edgetts', edge_tts_voice: v})
+      });
+      document.getElementById('cfgTts').value = 'host_edgetts';
+      showToast(`已切换为自定义音色：${v}`);
+    }
+
+    async function testActiveVoice() {
+      const text = document.getElementById('ttsInput').value.trim();
+      if (!text) return;
+      const r = await fetch('/api/tts', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({text})
+      });
+      const j = await r.json();
+      showToast(`当前音色试听 (${j.payload_type}) 已下发至 ${j.delivered} 台在线魔棒`);
+    }
+
+    async function testTTS(mode) {
+      const text = document.getElementById('ttsInput').value.trim();
+      if (!text) return;
+      const r = await fetch('/api/tts', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({text, mode})
+      });
+      const j = await r.json();
+      showToast(`TTS (${j.payload_type}) 已下发至 ${j.delivered} 台在线魔棒`);
+    }
+
+    async function testPTT(mode) {
+      const text = document.getElementById('pttTextInput').value.trim();
+      if (!text) return;
+      const r = await fetch('/api/test/ptt', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({mode, text, dry_run_input: true})
+      });
+      const j = await r.json();
+      if (mode === 'agent_chat') {
+        showToast('Agent 回复: ' + (j.reply || ''));
+      } else {
+        showToast('写码输入模拟完成: ' + (j.text || ''));
+      }
+    }
+
+    async function clearChatMemory() {
+      await fetch('/api/chat/clear', {method: 'POST'});
+      showToast('已清空连续多轮对话上下文');
+    }
+
+    async function triggerAdbReverse() {
+      const r = await fetch('/api/adb/reverse', {method: 'POST'});
+      const j = await r.json();
+      showToast(j.ok ? `USB ADB Reverse tcp:${j.port} 映射成功` : `ADB 未连接: ${j.stderr || j.reason || ''}`);
+    }
+
+    async function controlRevival(action) {
+      const r = await fetch(`/api/sogou-revival/${action}`, {method: 'POST'});
+      const j = await r.json();
+      showToast(j.running ? `原厂复活服务已启动 (PID ${j.pid})` : (j.reason || '原厂复活服务已停止'));
+      const st = await (await fetch('/api/status')).json();
+      renderStatus(st);
+    }
+
+    function connectWS() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${location.host}/ws/console`);
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'init') {
+          renderStatus(msg.status);
+          document.getElementById('voiceFeed').innerHTML = '';
+          (msg.voice_history || []).slice().reverse().forEach(prependVoiceItem);
+          document.getElementById('logFeed').innerHTML = '';
+          (msg.event_logs || []).slice().reverse().forEach(prependLogItem);
+        } else if (msg.type === 'status') {
+          renderStatus(msg.data);
+        } else if (msg.type === 'voice_event') {
+          prependVoiceItem(msg.entry);
+        } else if (msg.type === 'log') {
+          prependLogItem(msg.entry);
+        }
+      };
+      ws.onclose = () => setTimeout(connectWS, 2000);
+    }
+
+    loadConfig();
+    connectWS();
+  </script>
+</body>
+</html>

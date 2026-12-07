@@ -1,0 +1,3 @@
+[target.aarch64-unknown-linux-musl]
+# Set CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER to rust-lld or aarch64-linux-musl-gcc when cross-compiling from source
+linker = "aarch64-linux-musl-gcc"
