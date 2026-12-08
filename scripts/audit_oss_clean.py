@@ -19,7 +19,7 @@ FORBIDDEN_LITERALS = [
 ]
 
 SKIP_DIRS = {".git", "node_modules", "target", "backups", "tools", "models", "__pycache__", ".pytest_cache"}
-BINARY_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".glb", ".blend", ".onnx", ".exe", ".dll", ".so", ".pyc", ".wav", ".mp3", ".pcm"}
+BINARY_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".glb", ".blend", ".onnx", ".exe", ".dll", ".so", ".pyc", ".wav", ".mp3", ".pcm"}
 
 
 def main() -> int:

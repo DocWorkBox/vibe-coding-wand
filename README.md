@@ -9,6 +9,20 @@
 
 ---
 
+## 官方概念宣传片（19.5s 商业级 TVC）
+
+<p align="center">
+  <a href="https://github.com/DocWorkBox/vibe-coding-wand/releases/download/media-tvc-v3/VibeCodingWand_TR205_TVC_v3_full_1080p30.mp4">
+    <img src="./docs/media/tvc_preview.gif" alt="Vibe Coding Wand 19.5s 商业级 TVC 预览" width="100%" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/DocWorkBox/vibe-coding-wand/releases/download/media-tvc-v3/VibeCodingWand_TR205_TVC_v3_full_1080p30.mp4">▶ 点击观看 / 下载 1080p 30fps 有声完整版 TVC（19.5s · H.264 + AAC 立体声）</a> · <a href="https://github.com/DocWorkBox/vibe-coding-wand/releases/tag/media-tvc-v3">查看 Release 附件</a>
+</p>
+
+---
+
 ## 实机 3D 样机与功能界面一览
 
 > 下图基于自研高精 **Blender Cycles TR205 硬件 3D 样机** 与实机 `170×320` QtQuick OLED HUD 像素级合成，真实还原无线语音写码、充电动效、光学笔鼠与 1:1 同步审批体验。
