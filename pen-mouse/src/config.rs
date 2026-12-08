@@ -9,7 +9,7 @@ use std::time::SystemTime;
 pub const MOUSE_CONFIG_PATH: &str = "/userdata/vibewand/mouse_config.json";
 pub const VIBEWAND_CONFIG_PATH: &str = "/userdata/vibewand/config.json";
 pub const VIBEWAND_HOST_IP_FILE: &str = "/tmp/vibewand_host.ip";
-pub const CURRENT_CONFIG_VERSION: u32 = 3;
+pub const CURRENT_CONFIG_VERSION: u32 = 4;
 
 pub const DEFAULT_UDP_PORT: u16 = 8768;
 pub const DEFAULT_LOCAL_FORWARD_PORT: u16 = 18768;
@@ -108,20 +108,20 @@ impl Default for MouseConfig {
             invert_x: false,
             invert_y: true,
 
-            sensitivity: 1.75,
-            accel_factor: 0.45,
+            sensitivity: 1.45,
+            accel_factor: 0.0,
             accel_knee: 2.5,
-            deadzone: 0.14,
-            one_euro_min_cutoff: 6.5,
-            one_euro_beta: 1.10,
+            deadzone: 0.10,
+            one_euro_min_cutoff: 8.5,
+            one_euro_beta: 0.65,
             one_euro_d_cutoff: 1.8,
             ema_alpha_slow: 0.35,
             ema_alpha_fast: 0.85,
             min_squal: 1400,
             min_valley_ratio: 0.20,
             max_raw_step: 16.0,
-            max_jump_delta: 7.5,
-            max_out_step: 28,
+            max_jump_delta: 6.0,
+            max_out_step: 14,
 
             double_tap_ms: 320,
             drag_hold_ms: 250,

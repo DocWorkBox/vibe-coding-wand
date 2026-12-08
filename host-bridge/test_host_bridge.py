@@ -1836,6 +1836,66 @@ def test_pen_mouse_smoother_zero_stop_damping() -> None:
     assert sm._filt_x == 0.0 and sm._filt_y == 0.0
 
 
+def test_linear_mouse_move_bypasses_epp_and_smoother_caps_spikes() -> None:
+    import ctypes
+    import win_input as wi
+
+    # 1. PenMouseSmoother drops single-frame 40px glitch from standstill (>34px) & slew-caps spikes during glide
+    sm = wi.PenMouseSmoother()
+    assert sm.max_step == 20.0
+    assert sm.glitch_drop_threshold == 34.0
+    assert sm.reset_gap_s == 0.12
+
+    t = 20.0
+    assert sm.process(40.0, 0.0, active=True, now=t) == (0, 0)
+
+    sm.process(4.0, 0.0, active=True, now=t + 0.01)
+    sdx, sdy = sm.process(25.0, 0.0, active=True, now=t + 0.02)
+    assert 0 < sdx <= int(sm.max_step) and sdy == 0
+
+    # 2. Win32 _make_linear_mouse_move_input maps delta linearly onto virtual desktop (bypasses EPP & 20/20 speed)
+    if wi.IS_WINDOWS:
+        def _fake_cursor(cx: int, cy: int):
+            def _fn(pt_ptr) -> int:
+                pt = ctypes.cast(pt_ptr, ctypes.POINTER(wi.POINT)).contents
+                pt.x = cx
+                pt.y = cy
+                return 1
+            return _fn
+
+        metrics_single = {
+            wi.SM_XVIRTUALSCREEN: 0,
+            wi.SM_YVIRTUALSCREEN: 0,
+            wi.SM_CXVIRTUALSCREEN: 3840,
+            wi.SM_CYVIRTUALSCREEN: 2160,
+        }
+        with (
+            patch.object(wi.user32, "GetCursorPos", side_effect=_fake_cursor(1920, 1080)),
+            patch.object(wi.user32, "GetSystemMetrics", side_effect=lambda k: metrics_single[k]),
+        ):
+            inp = wi._make_linear_mouse_move_input(10, -5)
+            expected_flags = wi.MOUSEEVENTF_MOVE | wi.MOUSEEVENTF_ABSOLUTE | wi.MOUSEEVENTF_VIRTUALDESK
+            assert inp.union.mi.dwFlags == expected_flags
+            assert (inp.union.mi.dx * 3840) // 65536 == 1930
+            assert (inp.union.mi.dy * 2160) // 65536 == 1075
+
+        metrics_multi = {
+            wi.SM_XVIRTUALSCREEN: -1920,
+            wi.SM_YVIRTUALSCREEN: 0,
+            wi.SM_CXVIRTUALSCREEN: 5760,
+            wi.SM_CYVIRTUALSCREEN: 2160,
+        }
+        with (
+            patch.object(wi.user32, "GetCursorPos", side_effect=_fake_cursor(-100, 500)),
+            patch.object(wi.user32, "GetSystemMetrics", side_effect=lambda k: metrics_multi[k]),
+        ):
+            inp_m = wi._make_linear_mouse_move_input(-15, 20)
+            assert 0 <= inp_m.union.mi.dx <= 65535
+            assert 0 <= inp_m.union.mi.dy <= 65535
+            assert (-1920 + (inp_m.union.mi.dx * 5760) // 65536) == -115
+            assert ((inp_m.union.mi.dy * 2160) // 65536) == 520
+
+
 
 
 

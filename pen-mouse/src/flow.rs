@@ -394,11 +394,19 @@ impl OpticalFlowTracker {
             vy = -vy;
         }
 
-        // 6. Outlier spike & sudden-jump rejection (prevents false alias teleports!)
+        // 6. Outlier spike, periodic-weave alias & direction-reversal gate (prevents false teleports!)
         let raw_mag = (vx * vx + vy * vy).sqrt();
+        let prev_mag = self.prev_vx.hypot(self.prev_vy);
         let jump_mag = ((vx - self.prev_vx).powi(2) + (vy - self.prev_vy).powi(2)).sqrt();
+        let dot = vx * self.prev_vx + vy * self.prev_vy;
+        let reverse_jump = prev_mag >= 1.5
+            && jump_mag > cfg.max_jump_delta
+            && dot < 0.25 * raw_mag * prev_mag
+            && valley_ratio < 0.72;
         if raw_mag > cfg.max_raw_step * 1.45
             || (jump_mag > cfg.max_jump_delta && valley_ratio < 0.36)
+            || (jump_mag > cfg.max_jump_delta * 1.35 && valley_ratio < 0.65)
+            || reverse_jump
         {
             diag.rejected_spike = true;
             // Decay gently instead of teleporting
@@ -407,9 +415,22 @@ impl OpticalFlowTracker {
             return ((0, 0), diag);
         }
 
+        // Suppress un-filtered startup glitch on first 2 frames if texture lock is ambiguous
+        if self.med_count < 2 && valley_ratio < 0.45 && raw_mag > cfg.max_jump_delta * 0.6 {
+            diag.rejected_spike = true;
+            return ((0, 0), diag);
+        }
+
+        // Soft slew-rate limiter when match contrast is moderate so noisy frames cannot whip velocity
+        if valley_ratio < 0.60 && jump_mag > cfg.max_jump_delta * 0.85 {
+            vx = self.prev_vx * 0.65 + vx * 0.35;
+            vy = self.prev_vy * 0.65 + vy * 0.35;
+        }
+
         // Soft-clamp extreme raw speed to `max_raw_step` while preserving exact direction
-        if raw_mag > cfg.max_raw_step && raw_mag > 1e-4 {
-            let s = cfg.max_raw_step / raw_mag;
+        let clamped_mag = (vx * vx + vy * vy).sqrt();
+        if clamped_mag > cfg.max_raw_step && clamped_mag > 1e-4 {
+            let s = cfg.max_raw_step / clamped_mag;
             vx *= s;
             vy *= s;
         }
@@ -694,24 +715,34 @@ fn estimate_pyramid_ssd_flow(
 
     let pred_x1 = (pred_flow_x * 0.5).round() as i32;
     let pred_y1 = (pred_flow_y * 0.5).round() as i32;
+    let pred_x1 = pred_x1.clamp(-max_dx1, max_dx1);
+    let pred_y1 = pred_y1.clamp(-max_dy1, max_dy1);
+    // Restrict coarse search around predicted velocity (+-16 x +-12 px at L0) to eliminate distant periodic aliases
+    let rx1 = 8i32;
+    let ry1 = 6i32;
+    let sx_min = (pred_x1 - rx1).max(-max_dx1);
+    let sx_max = (pred_x1 + rx1).min(max_dx1);
+    let sy_min = (pred_y1 - ry1).max(-max_dy1);
+    let sy_max = (pred_y1 + ry1).min(max_dy1);
+
     let mut best_x1 = 0i32;
     let mut best_y1 = 0i32;
     let mut best_sad1 = patch_sad_strided2(prev1, curr1, w1, tx1, ty1, p1, 0, 0);
-    let dist0 = (0 - pred_x1).abs().max((0 - pred_y1).abs()).min(6) as u32;
-    let mut best_pen1 = best_sad1.saturating_add((best_sad1 * dist0) / 70);
+    let dist0 = (0 - pred_x1).abs().max((0 - pred_y1).abs()).min(8) as u32;
+    let mut best_pen1 = best_sad1.saturating_add((best_sad1 * dist0 * dist0) / 140);
     let mut sum_sad1: u64 = 0;
     let mut cnt_sad1: u64 = 0;
 
-    for sy in -max_dy1..=max_dy1 {
-        for sx in -max_dx1..=max_dx1 {
+    for sy in sy_min..=sy_max {
+        for sx in sx_min..=sx_max {
             let s = patch_sad_strided2(prev1, curr1, w1, tx1, ty1, p1, sx, sy);
             sum_sad1 += s as u64;
             cnt_sad1 += 1;
             if s < best_sad1 {
                 best_sad1 = s;
             }
-            let dist = (sx - pred_x1).abs().max((sy - pred_y1).abs()).min(6) as u32;
-            let penalized = s.saturating_add((s * dist) / 70);
+            let dist = (sx - pred_x1).abs().max((sy - pred_y1).abs()).min(8) as u32;
+            let penalized = s.saturating_add((s * dist * dist) / 140);
             if penalized < best_pen1 {
                 best_pen1 = penalized;
                 best_x1 = sx;
@@ -729,9 +760,9 @@ fn estimate_pyramid_ssd_flow(
     let mut cy = (best_y1 * 2).clamp(-max_dy0, max_dy0);
     let mut best_sad0 = patch_sad_strided2(prev0, curr0, width, tx0, ty0, p0, cx, cy);
 
-    // When nearly stationary, prefer (0,0) unless non-zero strictly beats (0,0) by >3%
+    // When nearly stationary, prefer (0,0) unless non-zero strictly beats (0,0) by >0.5%
     if (cx != 0 || cy != 0) && is_near_still {
-        if (sad_zero0 as u64) * 100 <= (best_sad0 as u64) * 103 {
+        if (sad_zero0 as u64) * 1000 <= (best_sad0 as u64) * 1005 {
             best_sad0 = sad_zero0;
             cx = 0;
             cy = 0;
@@ -1071,5 +1102,50 @@ mod tests {
         let ((bdx, bdy), bdiag) = tracker.process_frame(&f_blur, 128, 96, 128, dt, &cfg);
         assert!(!bdiag.valid_surface);
         assert_eq!((bdx, bdy), (0, 0));
+    }
+
+    #[test]
+    fn test_direction_reversal_alias_rejected() {
+        let surf_w = 260;
+        let surf_h = 220;
+        let surf = make_textured_surface(surf_w, surf_h);
+
+        let mut cfg = MouseConfig::default();
+        cfg.swap_xy = false;
+        cfg.invert_x = false;
+        cfg.invert_y = false;
+        cfg.led_settle_frames = 0;
+
+        let mut tracker = OpticalFlowTracker::new(128, 96);
+        tracker.on_engage(0);
+        let dt = 1.0 / 120.0;
+
+        // Warm up steady rightward glide (+3.5 px/frame -> prev_vx ~ 3.5)
+        for step in 0..5 {
+            let f = crop_window_subpix(&surf, surf_w, 60.0 + (step as f32) * 3.5, 60.0, 128, 96, 0);
+            let _ = tracker.process_frame(&f, 128, 96, 128, dt, &cfg);
+        }
+
+        // Sudden backwards (-10.0 px) jump blended 50/50 with an unrelated patch:
+        // SQUAL stays ~71% of baseline (>56%), match finds vx=-10 with valley_ratio ~0.50 (<0.72),
+        // exercising the direction-reversal alias gate!
+        let f_rev_raw = crop_window_subpix(&surf, surf_w, 64.0, 60.0, 128, 96, 0);
+        let f_noise = crop_window_subpix(&surf, surf_w, 100.0, 100.0, 128, 96, 0);
+        let f_rev: Vec<u8> = f_rev_raw
+            .iter()
+            .zip(f_noise.iter())
+            .map(|(&a, &b)| (((a as u16) + (b as u16)) / 2) as u8)
+            .collect();
+        let ((dx, dy), diag) = tracker.process_frame(&f_rev, 128, 96, 128, dt, &cfg);
+        assert_eq!((dx, dy), (0, 0));
+        assert!(
+            diag.rejected_spike,
+            "expected direction-reversal alias to trigger rejected_spike (dx={} dy={} raw=({:.2},{:.2}) valley={:.2})",
+            dx,
+            dy,
+            diag.raw_flow_x,
+            diag.raw_flow_y,
+            diag.valley_ratio
+        );
     }
 }

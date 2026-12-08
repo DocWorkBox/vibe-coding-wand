@@ -142,6 +142,9 @@ while :; do
         "${DAEMON_BIN}" >"${LOG_DIR}/vibewandd.log" 2>&1 &
         DAEMON_PID=$!
 
+        # Disable Wi-Fi radio power save so 120Hz optical mouse UDP has <2ms jitter
+        iw dev wlan0 set power_save off >/dev/null 2>&1 || true
+
         # Start optical pen mouse daemon if installed
         MOUSE_PID=""
         if [ -x "${MOUSE_BIN}" ]; then
