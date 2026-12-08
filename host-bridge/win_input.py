@@ -47,13 +47,7 @@ MOUSEEVENTF_RIGHTUP = 0x0010
 MOUSEEVENTF_MIDDLEDOWN = 0x0020
 MOUSEEVENTF_MIDDLEUP = 0x0040
 MOUSEEVENTF_WHEEL = 0x0800
-MOUSEEVENTF_VIRTUALDESK = 0x4000
-MOUSEEVENTF_ABSOLUTE = 0x8000
 WHEEL_DELTA = 120
-SM_XVIRTUALSCREEN = 76
-SM_YVIRTUALSCREEN = 77
-SM_CXVIRTUALSCREEN = 78
-SM_CYVIRTUALSCREEN = 79
 
 CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
@@ -186,8 +180,6 @@ if IS_WINDOWS:
     user32.SetClipboardData.restype = ctypes.c_void_p
     user32.SendInput.argtypes = [ctypes.c_uint, ctypes.POINTER(INPUT), ctypes.c_int]
     user32.SendInput.restype = ctypes.c_uint
-    user32.GetSystemMetrics.argtypes = [ctypes.c_int]
-    user32.GetSystemMetrics.restype = ctypes.c_int
     user32.GetForegroundWindow.argtypes = []
     user32.GetForegroundWindow.restype = ctypes.c_void_p
     user32.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
@@ -839,32 +831,6 @@ def _make_mouse_input(dx: int = 0, dy: int = 0, flags: int = 0, mouse_data: int 
     return inp
 
 
-def _make_linear_mouse_move_input(dx: int, dy: int) -> INPUT:
-    """
-    Inject exact 1:1 physical-pixel delta via MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
-    bypassing Windows Enhance Pointer Precision & SPI_GETMOUSESPEED (20/20 = 3.5x) amplification!
-    Falls back cleanly to relative MOUSEEVENTF_MOVE if Win32 metrics are unavailable.
-    """
-    if IS_WINDOWS:
-        pt = POINT()
-        if user32.GetCursorPos(ctypes.byref(pt)):
-            vx = int(user32.GetSystemMetrics(SM_XVIRTUALSCREEN))
-            vy = int(user32.GetSystemMetrics(SM_YVIRTUALSCREEN))
-            vw = int(user32.GetSystemMetrics(SM_CXVIRTUALSCREEN))
-            vh = int(user32.GetSystemMetrics(SM_CYVIRTUALSCREEN))
-            if vw > 1 and vh > 1:
-                tx = max(vx, min(vx + vw - 1, int(pt.x) + int(dx)))
-                ty = max(vy, min(vy + vh - 1, int(pt.y) + int(dy)))
-                abs_x = max(0, min(65535, int(((tx - vx) + 0.5) * 65536.0 / vw)))
-                abs_y = max(0, min(65535, int(((ty - vy) + 0.5) * 65536.0 / vh)))
-                return _make_mouse_input(
-                    dx=abs_x,
-                    dy=abs_y,
-                    flags=MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
-                )
-    return _make_mouse_input(dx=dx, dy=dy, flags=MOUSEEVENTF_MOVE)
-
-
 class PenMouseSmoother:
     """
     Flagship One-Euro adaptive velocity filter + spike suppressor + sub-pixel accumulator
@@ -873,16 +839,16 @@ class PenMouseSmoother:
     - Low speed: strong smoothing removes micro-jitter & 1px staircase steps.
     - High speed: adaptive cutoff approaches pass-through (zero perceptible lag).
     - Spike protection: suppresses single-frame optical glitches (|dx|,|dy| > max_step).
-    - Sub-pixel remainder: never drops fractional pixels; resets cleanly on lift or >120ms gap.
+    - Sub-pixel remainder: never drops fractional pixels; resets cleanly on lift or >80ms gap.
     """
 
     def __init__(
         self,
         min_cutoff: float = 30.0,
         beta: float = 0.22,
-        max_step: float = 20.0,
-        glitch_drop_threshold: float = 34.0,
-        reset_gap_s: float = 0.12,
+        max_step: float = 28.0,
+        glitch_drop_threshold: float = 48.0,
+        reset_gap_s: float = 0.08,
     ) -> None:
         self.min_cutoff = float(min_cutoff)
         self.beta = float(beta)
@@ -944,15 +910,6 @@ class PenMouseSmoother:
             fy *= scale
             mag = math.hypot(fx, fy)
 
-        # Prevent sudden single-packet outlier from whipping cursor out of steady glide
-        if self._prev_mag > 0.0:
-            slew_limit = max(14.0, self._prev_mag * 2.5 + 5.0)
-            if mag > slew_limit:
-                s = slew_limit / mag
-                fx *= s
-                fy *= s
-                mag = slew_limit
-
         self._prev_mag = mag
 
         if not self._initialized:
@@ -1011,8 +968,8 @@ def inject_pen_mouse_packet(
         if not active:
             dx, dy = 0, 0
         else:
-            dx = int(round(max(-20.0, min(20.0, scaled_dx))))
-            dy = int(round(max(-20.0, min(20.0, scaled_dy))))
+            dx = int(round(max(-45.0, min(45.0, scaled_dx))))
+            dy = int(round(max(-45.0, min(45.0, scaled_dy))))
 
     lb = int(pkt.get("lb", 0) or 0)
     rb = int(pkt.get("rb", 0) or 0)
@@ -1022,10 +979,7 @@ def inject_pen_mouse_packet(
     events: list[INPUT] = []
 
     if dx != 0 or dy != 0:
-        if IS_WINDOWS and not dry_run:
-            events.append(_make_linear_mouse_move_input(dx, dy))
-        else:
-            events.append(_make_mouse_input(dx=dx, dy=dy, flags=MOUSEEVENTF_MOVE))
+        events.append(_make_mouse_input(dx=dx, dy=dy, flags=MOUSEEVENTF_MOVE))
 
     if lb == 1:
         events.append(_make_mouse_input(flags=MOUSEEVENTF_LEFTDOWN))
