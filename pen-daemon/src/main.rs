@@ -248,10 +248,15 @@ pub fn strip_unsupported_glyphs(input: &str) -> String {
 }
 
 fn read_backlight_is_on() -> bool {
-    match fs::read_to_string(BL_POWER_PATH) {
+    let bl_on = match fs::read_to_string(BL_POWER_PATH) {
         Ok(s) => s.trim() == "0",
         Err(_) => true,
-    }
+    };
+    let br_on = match fs::read_to_string(BL_BRIGHTNESS_PATH) {
+        Ok(s) => s.trim() != "0",
+        Err(_) => true,
+    };
+    bl_on && br_on
 }
 
 fn set_backlight(on: bool, brightness: u8) {
@@ -265,8 +270,10 @@ fn set_backlight(on: bool, brightness: u8) {
         let _ = fs::write(BL_BRIGHTNESS_PATH, format!("{}\n", level));
         eprintln!("[backlight] Screen ON (bl_power=0, brightness={})", level);
     } else {
-        let _ = fs::write(BL_POWER_PATH, b"1\n");
-        eprintln!("[backlight] Screen OFF (bl_power=1)");
+        // RK3326 pwm-backlight requires both brightness=0 and FB_BLANK_POWERDOWN (4)
+        let _ = fs::write(BL_BRIGHTNESS_PATH, b"0\n");
+        let _ = fs::write(BL_POWER_PATH, b"4\n");
+        eprintln!("[backlight] Screen OFF (bl_power=4, brightness=0)");
     }
 }
 
@@ -460,6 +467,11 @@ struct DaemonState {
     // Physical key state tracking & customizable G-HUB bindings
     volup_held: bool,
     voldown_held: bool,
+    power_down_at: Option<Instant>,
+    power_woke_on_press: bool,
+    power_long_fired: bool,
+    power_hold_started_in_mouse: bool,
+    power_hold_stage: u8,
     bindings: KeyBindings,
     volume: u8,
     screen_on: bool,
@@ -515,6 +527,11 @@ impl DaemonState {
             tts_speaking: false,
             volup_held: false,
             voldown_held: false,
+            power_down_at: None,
+            power_woke_on_press: false,
+            power_long_fired: false,
+            power_hold_started_in_mouse: false,
+            power_hold_stage: 0,
             bindings: KeyBindings::load_from_disk(),
             volume: load_volume_from_disk(),
             screen_on: true,
@@ -560,6 +577,8 @@ impl DaemonState {
             .i64("battery", self.battery as i64)
             .bool("charging", self.charging)
             .i64("volume", self.volume as i64)
+            .bool("screen_on", self.screen_on)
+            .i64("power_hold_stage", self.power_hold_stage as i64)
             .i64("brightness_pct", self.brightness_pct as i64)
             .str("wifi_ssid", &strip_unsupported_glyphs(&self.wifi_ssid))
             .str("wifi_ip", &self.wifi_ip)
@@ -854,11 +873,13 @@ fn run_event_loop(
             }
 
             AppEvent::TouchWake => {
-                st.ensure_screen_on();
+                // Capacitive touch must not wake a sleeping screen (prevents palm/pocket wakeups).
             }
 
             AppEvent::UiJson(raw) => {
-                st.ensure_screen_on();
+                if !st.screen_on {
+                    continue;
+                }
                 if handle_ui_command(
                     &mut st,
                     &raw,
@@ -889,6 +910,29 @@ fn run_event_loop(
 
             AppEvent::Tick100ms => {
                 let now = Instant::now();
+
+                // Long-press KEY_POWER (>= 2.5s -> safe shutdown with countdown overlay)
+                if let Some(since) = st.power_down_at {
+                    if !st.power_long_fired {
+                        let held_ms = since.elapsed().as_millis() as u64;
+                        if held_ms >= 2500 {
+                            st.power_long_fired = true;
+                            st.power_hold_stage = 3;
+                            st.ensure_screen_on();
+                            ws_hub.broadcast_snapshot(st.to_hud_snapshot_json());
+                            player.chime(ChimeKind::ConfirmDeny);
+                            thread::sleep(Duration::from_millis(220));
+                            trigger_safe_poweroff(&mut st, &stream_stop);
+                        } else if held_ms >= 800 {
+                            let stage = if held_ms >= 1650 { 2 } else { 1 };
+                            if stage != st.power_hold_stage {
+                                st.power_hold_stage = stage;
+                                st.ensure_screen_on();
+                                dirty = true;
+                            }
+                        }
+                    }
+                }
 
                 // External CLI trigger to switch to Stock Dicpen
                 if fs::metadata(CMD_STOCK_TRIGGER).is_ok() {
@@ -1281,32 +1325,72 @@ fn handle_key_event(
         }
     }
 
-    // 2. While Pen Mouse is active (or within guard window after lift), yield side/power keys to `penmoused`!
+    // 2. Power button: short press toggles sleep/wake (outside 850ms mouse right-click guard);
+    //    2.5s long press (tracked in Tick100ms) works anytime to trigger safe shutdown.
     if kev.code == KEY_POWER {
-        let in_power_mouse_guard = st.mouse_active
-            || st
-                .mouse_released_at
-                .map(|t| t.elapsed() < Duration::from_millis(850))
-                .unwrap_or(false);
-        if in_power_mouse_guard {
-            return false;
-        }
-        // Outside mouse mode: Power button wakes screen first; when awake & unbound, toggles screen OFF
+        eprintln!("[input] KEY_POWER {}", if kev.pressed { "DOWN" } else { "UP" });
         if kev.pressed {
-            let currently_on = st.screen_on && read_backlight_is_on();
-            if !currently_on {
-                st.set_screen_power(true);
+            let in_power_mouse_guard = st.mouse_active
+                || st
+                    .mouse_released_at
+                    .map(|t| t.elapsed() < Duration::from_millis(850))
+                    .unwrap_or(false);
+            st.power_down_at = Some(Instant::now());
+            st.power_long_fired = false;
+            st.power_hold_stage = 0;
+            st.power_hold_started_in_mouse = in_power_mouse_guard;
+            st.power_woke_on_press = false;
+
+            if !in_power_mouse_guard {
+                let currently_on = st.screen_on && read_backlight_is_on();
+                if !currently_on {
+                    st.set_screen_power(true);
+                    st.power_woke_on_press = true;
+                    return true;
+                }
+            }
+            return false;
+        } else {
+            let down_at = st.power_down_at.take();
+            let long_fired = st.power_long_fired;
+            let woke_on_press = st.power_woke_on_press;
+            let started_in_mouse = st.power_hold_started_in_mouse;
+            let had_stage = st.power_hold_stage > 0;
+            st.power_long_fired = false;
+            st.power_woke_on_press = false;
+            st.power_hold_started_in_mouse = false;
+            st.power_hold_stage = 0;
+
+            if long_fired {
                 return false;
             }
-            let pwr_bind = st.bindings.power.as_str();
-            if matches!(
-                pwr_bind,
-                "" | "none" | "disabled" | "default" | "power" | "mouse_right"
-            ) {
-                cancel_ptt(st);
-                st.set_screen_power(false);
+            if started_in_mouse || woke_on_press {
+                return had_stage;
+            }
+            let held_ms = down_at.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
+            if held_ms < 1500 {
+                let pwr_bind = st.bindings.power.as_str();
+                if matches!(
+                    pwr_bind,
+                    "" | "none" | "disabled" | "default" | "power" | "mouse_right" | "screen_toggle"
+                ) {
+                    cancel_ptt(st);
+                    st.set_screen_power(false);
+                    return true;
+                }
+                let mut msg = JsonBuilder::with_capacity(128);
+                msg.str("type", "key_action")
+                    .str("key", "power")
+                    .str("mode", "default_mode")
+                    .str("action", pwr_bind);
+                if bridge.send_json_line(&msg.finish()) {
+                    st.focus_text = format!("已触发按键动作: {}", pwr_bind);
+                } else {
+                    st.focus_text = format!("电脑未连接，无法执行 {}", pwr_bind);
+                }
                 return true;
             }
+            return had_stage;
         }
     } else if st.in_mouse_guard() {
         return false;
@@ -1800,13 +1884,19 @@ fn trigger_switch_to_stock_os(
 }
 
 fn trigger_safe_poweroff(st: &mut DaemonState, stream_stop: &Arc<AtomicBool>) -> ! {
-    eprintln!("[vibewandd] Safe poweroff requested from HUD settings...");
+    eprintln!("[vibewandd] Safe poweroff requested...");
     stream_stop.store(true, Ordering::Relaxed);
     cancel_ptt(st);
+    let _ = Command::new("killall")
+        .args(["-q", "penmoused", "qmlscene"])
+        .status();
     set_backlight(false, st.screen_brightness);
     let _ = Command::new("sync").status();
     let _ = Command::new("/sbin/poweroff").status();
-    let _ = Command::new("poweroff").status();
+    thread::sleep(Duration::from_millis(1500));
+    let _ = Command::new("/sbin/poweroff").arg("-f").status();
+    let _ = Command::new("poweroff").arg("-f").status();
+    let _ = Command::new("/sbin/reboot").arg("-p").status();
     std::process::exit(0);
 }
 
@@ -1931,5 +2021,19 @@ mod tests {
         assert_eq!(carr[0].get_bool("running"), Some(true));
         assert_eq!(brightness_pct_to_raw(20), 51);
         assert_eq!(brightness_pct_to_raw(100), 255);
+    }
+
+    #[test]
+    fn test_hud_snapshot_exports_screen_and_power_hold_state() {
+        let mut st = DaemonState::new();
+        let snap1 = JsonValue::parse(&st.to_hud_snapshot_json()).unwrap();
+        assert_eq!(snap1.get_bool("screen_on"), Some(true));
+        assert_eq!(snap1.get_i64("power_hold_stage"), Some(0));
+
+        st.screen_on = false;
+        st.power_hold_stage = 2;
+        let snap2 = JsonValue::parse(&st.to_hud_snapshot_json()).unwrap();
+        assert_eq!(snap2.get_bool("screen_on"), Some(false));
+        assert_eq!(snap2.get_i64("power_hold_stage"), Some(2));
     }
 }

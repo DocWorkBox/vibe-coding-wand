@@ -85,6 +85,8 @@ Rectangle {
     property real wavePhase: 0.0
     property real speakAnimLevel: 0.48
     property bool poweroffArmed: false
+    property bool screenOn: true
+    property int powerHoldStage: 0
 
     // Subpage state ("", "wifi", "bt") + mini soft keyboard state
     property string subPage: ""
@@ -212,6 +214,8 @@ Rectangle {
                         chargeToastTimer.stop();
                     }
                     if (msg.volume !== undefined) root.volumePct = Number(msg.volume);
+                    if (msg.screen_on !== undefined) root.screenOn = !!msg.screen_on;
+                    if (msg.power_hold_stage !== undefined) root.powerHoldStage = Number(msg.power_hold_stage);
                     if (msg.brightness_pct !== undefined) root.brightnessPct = Number(msg.brightness_pct);
                     if (msg.wifi_ssid !== undefined) root.wifiSsid = msg.wifi_ssid ? String(msg.wifi_ssid) : "";
                     if (msg.wifi_ip !== undefined) root.wifiIp = msg.wifi_ip ? String(msg.wifi_ip) : "";
@@ -1814,6 +1818,85 @@ Rectangle {
                         }
                     }
                 }
+            }
+        }
+
+        // ====================================================================
+        // POWER-KEY LONG-PRESS COUNTDOWN OVERLAY (2.5s HOLD -> POWEROFF)
+        // ====================================================================
+        Rectangle {
+            id: powerHoldOverlay
+            anchors.fill: parent
+            color: "#E806080D"
+            visible: root.powerHoldStage > 0
+            z: 9990
+
+            MouseArea {
+                anchors.fill: parent
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: 148
+                height: 112
+                radius: 12
+                color: "#111622"
+                border.width: 2
+                border.color: root.colCoral
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 22
+                    font.family: root.familyBold
+                    font.pixelSize: 13
+                    font.bold: true
+                    color: "#FFFFFF"
+                    text: root.powerHoldStage >= 3
+                          ? "正在安全关机..."
+                          : (root.powerHoldStage >= 2 ? "继续长按关机 (1s)" : "继续长按关机 (2s)")
+                }
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 52
+                    width: 116
+                    height: 8
+                    radius: 4
+                    color: "#26161B"
+
+                    Rectangle {
+                        height: parent.height
+                        radius: 4
+                        color: root.colCoral
+                        width: root.powerHoldStage >= 3
+                               ? 116
+                               : (root.powerHoldStage >= 2 ? 78 : 38)
+                    }
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 74
+                    font.family: root.familySans
+                    font.pixelSize: 10
+                    color: root.powerHoldStage >= 3 ? root.colCoral : root.colMuted
+                    text: root.powerHoldStage >= 3 ? "正在同步并关闭电源" : "松手取消"
+                }
+            }
+        }
+
+        // ====================================================================
+        // SCREEN-OFF TOUCH SHIELD (Swallows all pocket/accidental touches)
+        // ====================================================================
+        Rectangle {
+            id: screenOffShield
+            anchors.fill: parent
+            color: "#000000"
+            visible: !root.screenOn
+            z: 9999
+
+            MouseArea {
+                anchors.fill: parent
             }
         }
     }
