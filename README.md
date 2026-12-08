@@ -2,6 +2,10 @@
   <img src="./docs/images/cover.png" alt="Vibe Coding Wand 3D 样机封面" width="100%" />
 </p>
 
+
+https://github.com/user-attachments/assets/1e332682-6df7-4229-b6f7-7ea5f9bf791d
+
+
 # Vibe Coding Wand · 搜狗糖猫词典笔 S10 (`TR205`) 极客改造开源套件
 
 > 将已停服的 **搜狗糖猫词典笔 S10 (`TR205` / `TMOS 1.5.1` / `RK3326 aarch64`)** **100% 零侵入原厂分区**地改造成 **Antigravity 无线 Vibe Coding 语音魔棒 + 120fps 光学笔鼠 + 桌宠「小反 Agy」HUD**；支持 2 秒一键切回原厂查词模式，并可在本地复活原厂已停服的「问百科（AI问答）」与「对话翻译」。  
