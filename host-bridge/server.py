@@ -16,6 +16,7 @@ import asyncio
 import base64
 import datetime as dt
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -239,8 +240,8 @@ class HostBridgeService:
         self.mouse_packets_deduped: int = 0
         self.mouse_last_ts: float = 0.0
         self._mouse_last_udp_ts: float = 0.0
-        self._mouse_seen_seqs: Deque[int] = deque(maxlen=128)
-        self._mouse_seen_seq_set: Set[int] = set()
+        self._mouse_max_seq: int = 0
+        self._mouse_last_src_kind: str = ""
         self.mouse_last_source: str = ""
         self.mouse_last_event: Dict[str, Any] = {}
         self.mouse_smoother = PenMouseSmoother()
@@ -1085,6 +1086,7 @@ class HostBridgeService:
                 "text": True,
                 "encoding": "utf-8",
                 "errors": "replace",
+                "stdin": subprocess.DEVNULL,
                 "timeout": 15,
             }
             if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
@@ -1438,31 +1440,58 @@ class HostBridgeService:
             return {"ok": False, "reason": "mouse_disabled"}
 
         now = time.time()
-        if self.mouse_last_ts > 0.0 and (now - self.mouse_last_ts) > 1.5:
-            self._mouse_seen_seqs.clear()
-            self._mouse_seen_seq_set.clear()
-
         try:
             seq = int(pkt.get("seq") or 0)
         except (TypeError, ValueError):
             seq = 0
 
-        if seq > 0:
-            if seq in self._mouse_seen_seq_set:
-                self.mouse_packets_deduped += 1
-                return {"ok": True, "deduped": True, "seq": seq, "source": source}
-            if len(self._mouse_seen_seqs) == self._mouse_seen_seqs.maxlen:
-                oldest = self._mouse_seen_seqs.popleft()
-                self._mouse_seen_seq_set.discard(oldest)
-            self._mouse_seen_seqs.append(seq)
-            self._mouse_seen_seq_set.add(seq)
-
         src_low = str(source or "").lower()
-        if src_low.startswith("udp"):
+        src_kind = (
+            "udp"
+            if src_low.startswith("udp")
+            else ("bt" if src_low == "bt" else ("tcp" if src_low.startswith("tcp") else src_low))
+        )
+
+        # 1. Sticky UDP-over-BT priority lock (checked BEFORE seq tracking so dropped BT frames never poison UDP seq!)
+        if src_kind == "udp":
             self._mouse_last_udp_ts = now
-        elif src_low == "bt" and self._mouse_last_udp_ts > 0.0 and (now - self._mouse_last_udp_ts) < 1.2:
+        elif src_kind == "bt" and self._mouse_last_udp_ts > 0.0 and (now - self._mouse_last_udp_ts) < 4.0:
             self.mouse_packets_deduped += 1
-            return {"ok": True, "deduped": True, "reason": "udp_priority", "source": source}
+            drop_res: Dict[str, Any] = {
+                "ok": True,
+                "deduped": True,
+                "reason": "udp_priority",
+                "source": source,
+            }
+            if seq > 0:
+                drop_res["seq"] = seq
+            return drop_res
+
+        # 2. Strict monotonic sequence gate (blocks delayed/evicted/out-of-order dual-path replays forever)
+        if seq > 0:
+            if self._mouse_max_seq > 0 and seq <= self._mouse_max_seq:
+                restarted = (
+                    seq <= 64
+                    and self.mouse_last_ts > 0.0
+                    and (now - self.mouse_last_ts) > 2.0
+                )
+                wrapped = (self._mouse_max_seq - seq) > 0x7FFFFFFF
+                if not restarted and not wrapped:
+                    self.mouse_packets_deduped += 1
+                    return {
+                        "ok": True,
+                        "deduped": True,
+                        "reason": "stale_seq",
+                        "seq": seq,
+                        "source": source,
+                    }
+            self._mouse_max_seq = seq
+
+        # 3. Reset One-Euro smoother on transport handoff (udp <-> bt) so filter velocity never bridges transports
+        if self._mouse_last_src_kind and self._mouse_last_src_kind != src_kind and src_kind in ("udp", "bt", "tcp"):
+            self.mouse_smoother.reset()
+        if src_kind in ("udp", "bt", "tcp"):
+            self._mouse_last_src_kind = src_kind
 
         self.mouse_packets_rx += 1
         self.mouse_last_ts = now
@@ -2359,6 +2388,14 @@ class HostBridgeService:
         if self._sogou_proc is not None and self._sogou_proc.poll() is None:
             return {"ok": True, "running": True, "pid": self._sogou_proc.pid}
 
+        revival_port = int(self.config.get("sogou_revival_port", 8780) or 8780)
+        try:
+            with socket.create_connection(("127.0.0.1", revival_port), timeout=0.25):
+                self.log_event(f"Sogou Revival companion already listening on :{revival_port}; skipping duplicate spawn")
+                return {"ok": True, "running": True, "pid": None, "already_listening": True}
+        except OSError:
+            pass
+
         env = os.environ.copy()
         env["PYTHONUTF8"] = "1"
         if self.config.get("gemini_api_key"):
@@ -2375,11 +2412,20 @@ class HostBridgeService:
         popen_kwargs: Dict[str, Any] = {
             "cwd": str(script.parent),
             "env": env,
+            "stdin": subprocess.DEVNULL,
             "stdout": subprocess.DEVNULL,
             "stderr": subprocess.DEVNULL,
         }
-        if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
-            popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        if sys.platform == "win32":
+            if hasattr(subprocess, "CREATE_NO_WINDOW"):
+                popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+            try:
+                si = subprocess.STARTUPINFO()
+                si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                si.wShowWindow = 0
+                popen_kwargs["startupinfo"] = si
+            except Exception:
+                pass
 
         self._sogou_proc = subprocess.Popen(
             [py_exe, "-X", "utf8", "-u", str(script)],

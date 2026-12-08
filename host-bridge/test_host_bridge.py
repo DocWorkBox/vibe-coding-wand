@@ -1765,8 +1765,27 @@ def test_mouse_dual_path_seq_dedup_and_udp_priority(tmp_path: Path) -> None:
         source="bt",
     )
     assert r2["ok"] is True and r2["deduped"] is True and r2["seq"] == 42
+    assert r2["reason"] == "udp_priority"
     assert svc.mouse_packets_rx == 1
     assert svc.mouse_packets_deduped == 1
+
+    # No BT-poisons-UDP double-drop: BT arriving early for seq=43 does not block subsequent UDP seq=43
+    r_bt_early = svc.handle_mouse_packet(
+        {"t": "m", "seq": 43, "active": True, "dx": 4, "dy": 0, "dry_run_input": True},
+        source="bt",
+    )
+    assert r_bt_early["deduped"] is True and r_bt_early["reason"] == "udp_priority"
+    r_udp_43 = svc.handle_mouse_packet(
+        {"t": "m", "seq": 43, "active": True, "dx": 4, "dy": 0, "dry_run_input": True},
+        source="udp:192.168.137.50",
+    )
+    assert not r_udp_43.get("deduped") and r_udp_43["dx"] > 0
+
+    r_udp_50 = svc.handle_mouse_packet(
+        {"t": "m", "seq": 50, "active": True, "dx": 5, "dy": 0, "dry_run_input": True},
+        source="udp:192.168.137.50",
+    )
+    assert not r_udp_50.get("deduped")
 
     r_udp = svc.handle_mouse_packet(
         {"t": "m", "active": True, "dx": 5, "dy": 0, "dry_run_input": True},
@@ -1780,12 +1799,26 @@ def test_mouse_dual_path_seq_dedup_and_udp_priority(tmp_path: Path) -> None:
     )
     assert r_bt_drop["deduped"] is True and r_bt_drop["reason"] == "udp_priority"
 
-    svc._mouse_last_udp_ts = time.time() - 2.0
+    svc._mouse_last_udp_ts = time.time() - 5.0
+    for stale_seq in (48, 50):
+        r_stale = svc.handle_mouse_packet(
+            {"t": "m", "seq": stale_seq, "active": True, "dx": -12, "dy": 9, "dry_run_input": True},
+            source="bt",
+        )
+        assert r_stale["deduped"] is True and r_stale["reason"] == "stale_seq"
+
     r_bt_takeover = svc.handle_mouse_packet(
-        {"t": "m", "active": True, "dx": 6, "dy": 0, "dry_run_input": True},
+        {"t": "m", "seq": 51, "active": True, "dx": 6, "dy": 0, "dry_run_input": True},
         source="bt",
     )
     assert not r_bt_takeover.get("deduped") and r_bt_takeover["dx"] > 0
+
+    svc.mouse_last_ts = time.time() - 3.0
+    r_restart = svc.handle_mouse_packet(
+        {"t": "m", "seq": 1, "active": True, "dx": 3, "dy": 2, "dry_run_input": True},
+        source="udp:192.168.137.50",
+    )
+    assert not r_restart.get("deduped") and svc._mouse_max_seq == 1
 
 
 def test_pen_mouse_smoother_zero_stop_damping() -> None:

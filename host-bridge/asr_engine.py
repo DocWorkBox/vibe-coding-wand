@@ -104,6 +104,13 @@ def decode_wav_to_float32_16k(
 
     # Ultimate fallback: ffmpeg decode any audio container (webm/ogg/mp3/wav) -> s16le 16kHz mono
     exe = ffmpeg_path if os.path.exists(ffmpeg_path) else "ffmpeg"
+    run_kwargs: Dict[str, Any] = {
+        "input": wav_bytes,
+        "capture_output": True,
+        "timeout": 10,
+    }
+    if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        run_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     proc = subprocess.run(
         [
             exe,
@@ -120,9 +127,7 @@ def decode_wav_to_float32_16k(
             "s16le",
             "pipe:1",
         ],
-        input=wav_bytes,
-        capture_output=True,
-        timeout=10,
+        **run_kwargs,
     )
     if proc.returncode == 0 and proc.stdout:
         arr = np.frombuffer(proc.stdout, dtype="<i2").astype(np.float32) / 32768.0

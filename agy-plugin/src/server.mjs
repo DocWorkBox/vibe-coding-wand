@@ -562,21 +562,24 @@ function launchBridgeViaExplorerShellCom(pythonExe, args, cwd) {
       `$desk = $shell.Windows().FindWindowSW(0, 0, 8, [ref]$hwnd, 1); ` +
       `if ($null -eq $desk) { exit 2 }; ` +
       `$desk.Document.Application.ShellExecute(${psSingleQuote(pythonExe)}, ${psSingleQuote(argStr)}, ${psSingleQuote(cwd)}, 'open', 0)`;
+    // Launch PowerShell via GUI-subsystem pythonw.exe with CREATE_NO_WINDOW + SW_HIDE so Windows 11 NEVER opens a blank Windows Terminal window.
+    const pyHelper =
+      "import subprocess, sys; " +
+      "si = subprocess.STARTUPINFO(); " +
+      "si.dwFlags |= subprocess.STARTF_USESHOWWINDOW; " +
+      "si.wShowWindow = 0; " +
+      "rc = subprocess.run(" +
+      "['powershell.exe', '-STA', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', sys.argv[1]], " +
+      "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, " +
+      "creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000), startupinfo=si, timeout=4" +
+      ").returncode; sys.exit(rc)";
     execFile(
-      "powershell.exe",
-      [
-        "-STA",
-        "-NoProfile",
-        "-NonInteractive",
-        "-WindowStyle",
-        "Hidden",
-        "-Command",
-        psCmd,
-      ],
+      pythonExe,
+      ["-X", "utf8", "-c", pyHelper, psCmd],
       {
         cwd,
         windowsHide: true,
-        timeout: 4500,
+        timeout: 5500,
       },
       (err) => {
         if (err) reject(err);
@@ -665,7 +668,7 @@ async function startHostBridgeDaemon({
     } catch {
       // Fall through to mandatory port 8765 verification & Tier 2 direct spawn
     }
-    readyStatus = await waitForBridgeReady(3000);
+    readyStatus = await waitForBridgeReady(7500);
 
     // Tier 2: Mandatory automatic fallback if Tier 1 threw OR exited silently without bringing up :8765
     if (!readyStatus) {

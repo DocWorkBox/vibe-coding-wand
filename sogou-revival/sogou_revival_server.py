@@ -780,11 +780,17 @@ def _offline_sapi_or_tone_mp3(text: str, speaking_rate: float, ffmpeg_path: str)
             f"$s.Speak('{escaped_txt}'); "
             "$s.Dispose()"
         )
+        hidden_kw: Dict[str, Any] = {
+            "capture_output": True,
+            "stdin": subprocess.DEVNULL,
+        }
+        if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+            hidden_kw["creationflags"] = subprocess.CREATE_NO_WINDOW
         try:
             subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
-                capture_output=True,
+                ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_cmd],
                 timeout=8,
+                **hidden_kw,
             )
             if wav_path.exists() and wav_path.stat().st_size > 100:
                 subprocess.run(
@@ -806,8 +812,8 @@ def _offline_sapi_or_tone_mp3(text: str, speaking_rate: float, ffmpeg_path: str)
                         "mp3",
                         str(mp3_path),
                     ],
-                    capture_output=True,
                     timeout=8,
+                    **hidden_kw,
                 )
                 if mp3_path.exists() and mp3_path.stat().st_size > 64:
                     return mp3_path.read_bytes()
@@ -837,8 +843,8 @@ def _offline_sapi_or_tone_mp3(text: str, speaking_rate: float, ffmpeg_path: str)
                     "mp3",
                     str(mp3_path),
                 ],
-                capture_output=True,
                 timeout=6,
+                **hidden_kw,
             )
             if mp3_path.exists() and mp3_path.stat().st_size > 32:
                 return mp3_path.read_bytes()

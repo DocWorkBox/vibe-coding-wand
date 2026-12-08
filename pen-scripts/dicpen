@@ -189,6 +189,15 @@ while :; do
                 QML_PID=$!
             fi
 
+            if [ -n "${MOUSE_PID}" ] && ! kill -0 "${MOUSE_PID}" 2>/dev/null; then
+                wait "${MOUSE_PID}" 2>/dev/null || true
+                if [ ! -f /tmp/vibewand_switch_stock ] && [ -x "${MOUSE_BIN}" ]; then
+                    echo "[vibewand] penmoused exited, restarting..."
+                    "${MOUSE_BIN}" >>"${LOG_DIR}/penmoused.log" 2>&1 &
+                    MOUSE_PID=$!
+                fi
+            fi
+
             sleep 0.3
         done
 

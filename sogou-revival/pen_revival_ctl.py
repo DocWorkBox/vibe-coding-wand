@@ -63,6 +63,17 @@ def _strip_block(text: str, begin_marker: str, end_marker: str) -> str:
     return "\n".join(out) + ("\n" if out else "")
 
 
+def _win_no_window_kwargs(**extra: Any) -> Dict[str, Any]:
+    kw: Dict[str, Any] = {
+        "capture_output": True,
+        "stdin": subprocess.DEVNULL,
+    }
+    kw.update(extra)
+    if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+    return kw
+
+
 class PenAdb:
     def __init__(self, adb_path: Path, serial: str) -> None:
         self.adb = str(adb_path)
@@ -75,11 +86,12 @@ class PenAdb:
         cmd.extend(["wait-for-device", *args])
         return subprocess.run(
             cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
+            **_win_no_window_kwargs(
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            ),
         )
 
     def shell(self, sh_cmd: str, timeout: int = 20) -> str:
@@ -126,10 +138,7 @@ def get_status(adb: PenAdb) -> dict:
     )
     rev_proc = subprocess.run(
         [adb.adb, *(["-s", adb.serial] if adb.serial else []), "reverse", "--list"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+        **_win_no_window_kwargs(text=True, encoding="utf-8", errors="replace"),
     )
     pen_ip = None
     for token in wlan_txt.replace("addr:", " ").split():
@@ -194,8 +203,8 @@ def apply_revival(
         adb.run(["reverse", "tcp:80", f"tcp:{http_port}"])
         adb.run(["reverse", "tcp:443", f"tcp:{https_port}"])
     else:
-        subprocess.run([adb.adb, "-s", adb.serial, "reverse", "--remove", "tcp:80"], capture_output=True)
-        subprocess.run([adb.adb, "-s", adb.serial, "reverse", "--remove", "tcp:443"], capture_output=True)
+        subprocess.run([adb.adb, "-s", adb.serial, "reverse", "--remove", "tcp:80"], **_win_no_window_kwargs())
+        subprocess.run([adb.adb, "-s", adb.serial, "reverse", "--remove", "tcp:443"], **_win_no_window_kwargs())
 
     return {
         "ok": True,
@@ -226,8 +235,8 @@ def disable_revival(adb: PenAdb) -> dict:
         adb.shell(f"rm -f /etc/ssl/certs/{hfile}")
     adb.shell("chmod 644 /etc/hosts /etc/ssl/certs/ca-certificates.crt && sync")
 
-    subprocess.run([adb.adb, "-s", adb.serial, "reverse", "--remove", "tcp:80"], capture_output=True)
-    subprocess.run([adb.adb, "-s", adb.serial, "reverse", "--remove", "tcp:443"], capture_output=True)
+    subprocess.run([adb.adb, "-s", adb.serial, "reverse", "--remove", "tcp:80"], **_win_no_window_kwargs())
+    subprocess.run([adb.adb, "-s", adb.serial, "reverse", "--remove", "tcp:443"], **_win_no_window_kwargs())
 
     return {"ok": True, "mode": "disabled", "status": get_status(adb)}
 

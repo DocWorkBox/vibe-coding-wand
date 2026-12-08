@@ -160,7 +160,15 @@ class TTSEngine:
 
         def _convert(raw_mp3: bytes) -> Optional[bytes]:
             import subprocess
+            import sys
 
+            run_kwargs: Dict[str, Any] = {
+                "input": raw_mp3,
+                "capture_output": True,
+                "timeout": 12,
+            }
+            if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+                run_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
             proc = subprocess.run(
                 [
                     exe,
@@ -181,9 +189,7 @@ class TTSEngine:
                     "wav",
                     "pipe:1",
                 ],
-                input=raw_mp3,
-                capture_output=True,
-                timeout=12,
+                **run_kwargs,
             )
             if proc.returncode == 0 and proc.stdout.startswith(b"RIFF"):
                 return proc.stdout

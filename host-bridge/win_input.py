@@ -53,6 +53,29 @@ CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
 
 
+def _win_hidden_subprocess_kwargs(**extra: Any) -> Dict[str, Any]:
+    """Return subprocess kwargs that prevent allocating or flashing any console/Terminal window."""
+    kw: Dict[str, Any] = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "stdin": subprocess.DEVNULL,
+    }
+    kw.update(extra)
+    if IS_WINDOWS:
+        if hasattr(subprocess, "CREATE_NO_WINDOW"):
+            kw["creationflags"] = int(kw.get("creationflags", 0)) | subprocess.CREATE_NO_WINDOW
+        try:
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 0  # SW_HIDE
+            kw.setdefault("startupinfo", si)
+        except Exception:
+            pass
+    return kw
+
+
 class MOUSEINPUT(ctypes.Structure):
     _fields_ = [
         ("dx", ctypes.c_long),
@@ -1553,19 +1576,11 @@ def click_antigravity_send_queued_now(
     if not inspect_only:
         focus_antigravity_window()
     ps_prefix = "$inspectOnly = $true\n" if inspect_only else "$inspectOnly = $false\n"
-    kwargs: Dict[str, Any] = {
-        "capture_output": True,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
-        "timeout": 3.5,
-    }
-    if hasattr(subprocess, "CREATE_NO_WINDOW"):
-        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    kwargs = _win_hidden_subprocess_kwargs(timeout=3.5)
 
     try:
         proc = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command", ps_prefix + _UIA_SEND_QUEUED_PS],
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_prefix + _UIA_SEND_QUEUED_PS],
             **kwargs,
         )
     except subprocess.TimeoutExpired:
@@ -1829,19 +1844,11 @@ def toggle_antigravity_voice_mode(
     if not inspect_only:
         focus_antigravity_window()
     ps_prefix = "$inspectOnly = $true\n" if inspect_only else "$inspectOnly = $false\n"
-    kwargs: Dict[str, Any] = {
-        "capture_output": True,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
-        "timeout": 3.5,
-    }
-    if hasattr(subprocess, "CREATE_NO_WINDOW"):
-        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    kwargs = _win_hidden_subprocess_kwargs(timeout=3.5)
 
     try:
         proc = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command", ps_prefix + _UIA_TOGGLE_VOICE_MODE_PS],
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_prefix + _UIA_TOGGLE_VOICE_MODE_PS],
             **kwargs,
         )
     except subprocess.TimeoutExpired:
@@ -2123,19 +2130,11 @@ def click_antigravity_delete_queued_msg(
     if not inspect_only:
         focus_antigravity_window()
     ps_prefix = "$inspectOnly = $true\n" if inspect_only else "$inspectOnly = $false\n"
-    kwargs: Dict[str, Any] = {
-        "capture_output": True,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
-        "timeout": 3.5,
-    }
-    if hasattr(subprocess, "CREATE_NO_WINDOW"):
-        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    kwargs = _win_hidden_subprocess_kwargs(timeout=3.5)
 
     try:
         proc = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command", ps_prefix + _UIA_DELETE_QUEUED_PS],
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_prefix + _UIA_DELETE_QUEUED_PS],
             **kwargs,
         )
     except subprocess.TimeoutExpired:
@@ -2324,18 +2323,10 @@ def get_antigravity_queued_message_info() -> Dict[str, Any]:
     """
     if not IS_WINDOWS:
         return {"known": False, "exists": False, "text": ""}
-    kwargs: Dict[str, Any] = {
-        "capture_output": True,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
-        "timeout": 2.0,
-    }
-    if hasattr(subprocess, "CREATE_NO_WINDOW"):
-        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    kwargs = _win_hidden_subprocess_kwargs(timeout=2.0)
     try:
         proc = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command", _UIA_QUEUED_INFO_PS],
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", _UIA_QUEUED_INFO_PS],
             **kwargs,
         )
     except Exception:
@@ -2513,20 +2504,11 @@ def switch_antigravity_conversation(
     ps_prefix = "$inspectOnly = $true\n" if inspect_only else "$inspectOnly = $false\n"
     env = os.environ.copy()
     env["AGY_TARGET_CONV_TITLE"] = cleaned
-    kwargs: Dict[str, Any] = {
-        "capture_output": True,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
-        "timeout": 3.5,
-        "env": env,
-    }
-    if hasattr(subprocess, "CREATE_NO_WINDOW"):
-        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    kwargs = _win_hidden_subprocess_kwargs(timeout=3.5, env=env)
 
     try:
         proc = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command", ps_prefix + _UIA_SWITCH_CONVERSATION_PS],
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_prefix + _UIA_SWITCH_CONVERSATION_PS],
             **kwargs,
         )
     except subprocess.TimeoutExpired:
@@ -2958,19 +2940,11 @@ def ensure_antigravity_chat_input_focused(force: bool = False) -> Dict[str, Any]
         return {"ok": False, "reason": "non_windows", "focused_non_editable": False}
 
     ps_prefix = "$forceFocus = $true\n" if force else "$forceFocus = $false\n"
-    kwargs: Dict[str, Any] = {
-        "capture_output": True,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
-        "timeout": 3.5,
-    }
-    if hasattr(subprocess, "CREATE_NO_WINDOW"):
-        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    kwargs = _win_hidden_subprocess_kwargs(timeout=3.5)
 
     try:
         proc = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command", ps_prefix + _UIA_ENSURE_CHAT_INPUT_FOCUSED_PS],
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_prefix + _UIA_ENSURE_CHAT_INPUT_FOCUSED_PS],
             **kwargs,
         )
     except subprocess.TimeoutExpired:
@@ -3186,19 +3160,11 @@ def inspect_antigravity_pc_approval() -> Dict[str, Any]:
     if not IS_WINDOWS:
         return {"known": False, "exists": False, "reason": "non_windows"}
 
-    kwargs: Dict[str, Any] = {
-        "capture_output": True,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
-        "timeout": 3.0,
-    }
-    if hasattr(subprocess, "CREATE_NO_WINDOW"):
-        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    kwargs = _win_hidden_subprocess_kwargs(timeout=3.0)
 
     try:
         proc = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command", _UIA_INSPECT_PC_APPROVAL_PS],
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", _UIA_INSPECT_PC_APPROVAL_PS],
             **kwargs,
         )
     except subprocess.TimeoutExpired:
@@ -3254,19 +3220,11 @@ def click_antigravity_pc_approval(decision: str, dry_run: bool = False) -> Dict[
         return {"ok": False, "decision": dec, "reason": "non_windows"}
 
     prefix = f"$approvalDecision = '{dec}'\n$dryRunMode = {'$true' if dry_run else '$false'}\n"
-    kwargs: Dict[str, Any] = {
-        "capture_output": True,
-        "text": True,
-        "encoding": "utf-8",
-        "errors": "replace",
-        "timeout": 3.5,
-    }
-    if hasattr(subprocess, "CREATE_NO_WINDOW"):
-        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    kwargs = _win_hidden_subprocess_kwargs(timeout=3.5)
 
     try:
         proc = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command", prefix + _UIA_CLICK_PC_APPROVAL_PS],
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", prefix + _UIA_CLICK_PC_APPROVAL_PS],
             **kwargs,
         )
     except subprocess.TimeoutExpired:

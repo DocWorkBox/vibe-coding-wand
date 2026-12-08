@@ -76,14 +76,17 @@ def detect_host_ipv4s(extra_ips: List[str] | None = None) -> List[str]:
 
 
 def run_openssl(openssl_bin: str, args: List[str]) -> str:
-    proc = subprocess.run(
-        [openssl_bin, *args],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=30,
-    )
+    kw: dict = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "stdin": subprocess.DEVNULL,
+        "timeout": 30,
+    }
+    if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+    proc = subprocess.run([openssl_bin, *args], **kw)
     if proc.returncode != 0:
         raise RuntimeError(
             f"openssl {' '.join(args)} failed (rc={proc.returncode}):\n{proc.stderr}"
