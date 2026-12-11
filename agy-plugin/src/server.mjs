@@ -35,6 +35,11 @@ import { z } from "zod";
 
 const APP_URI = "ui://vibe-wand/console.html";
 
+// Preserve the advertised closed input schema while still stripping unknown fields.
+function toolInput(shape) {
+  return z.object(shape).meta({ additionalProperties: false });
+}
+
 const BRIDGE_BASE_URL = (
   process.env.VIBEWAND_BRIDGE_URL || "http://127.0.0.1:8765"
 ).replace(/\/+$/, "");
@@ -831,12 +836,12 @@ registerAppTool(
     title: "Vibe 魔棒",
     description:
       "打开 Vibe Coding 魔棒原生控制台面板（支持左侧边栏与右侧分栏），查看词典笔 S10 连接状态、电量、桌宠小反 Agy、切换 TTS 音色、校准订阅额度及处理命令审批。",
-    inputSchema: {
+    inputSchema: toolInput({
       tab: z
         .enum(["keys", "dpi", "voice", "approval", "settings", "overview"])
         .optional()
         .describe("可选初始模块：keys (3D按键分配) | dpi (光学笔鼠灵敏度) | voice (语音与桌宠) | approval (审批与复活) | settings (设置)"),
-    },
+    }),
     _meta: {
       ui: {
         resourceUri: APP_URI,
@@ -863,7 +868,7 @@ server.registerTool(
     title: "控制 Vibe 魔棒 (音色/播报/额度/启动)",
     description:
       "在对话中直接控制 Vibe 魔棒：启动 Host Bridge 守护服务、切换 TTS 语音音色（思思离线/晓伊/晓晓/云希/晓北）、发送语音试听播报，或校准 Antigravity 订阅剩余额度百分比。",
-    inputSchema: {
+    inputSchema: toolInput({
       action: z
         .enum([
           "status",
@@ -900,7 +905,7 @@ server.registerTool(
       audio_stream_auto_on_voice_mode: z.boolean().optional(),
       audio_stream_device: z.string().optional(),
       quota_pct: z.number().min(0).max(100).optional().describe("校准剩余额度百分比 (0-100)"),
-    },
+    }),
   },
   async ({
     action,
@@ -1072,10 +1077,10 @@ server.registerTool(
     title: "后台拉起或重启桌面 Host Bridge 守护服务",
     description:
       "App-only: 在真实桌面后台拉起 host-bridge/main.py（支持 restart=true 或自动替换隔离桌面实例）",
-    inputSchema: {
+    inputSchema: toolInput({
       with_sogou_revival: z.boolean().optional(),
       restart: z.boolean().optional(),
-    },
+    }),
     _meta: APP_ONLY_META,
   },
   async ({ with_sogou_revival = true, restart = false } = {}) => {
@@ -1108,7 +1113,7 @@ server.registerTool(
     title: "更新魔棒与语音引擎配置",
     description:
       "App-only: 实时保存魔棒扬声器音量 (speaker_volume 0-100)、TTS 音色、ASR 引擎、口语润色、自动回车、光学笔鼠灵敏度与蓝牙 MAC 配置",
-    inputSchema: {
+    inputSchema: toolInput({
       patch: z.record(z.string(), z.any()).optional(),
       speaker_volume: z.number().min(0).max(100).optional(),
       vol_down_mode: z.enum(["agent_chat", "voice_mode"]).optional(),
@@ -1119,7 +1124,7 @@ server.registerTool(
       bt_enabled: z.boolean().optional(),
       notify_on_complete: z.enum(["off", "chime", "tts"]).optional(),
       notify_on_approval: z.enum(["off", "chime", "tts"]).optional(),
-    },
+    }),
     _meta: APP_ONLY_META,
   },
   async ({
@@ -1217,9 +1222,9 @@ server.registerTool(
   {
     title: "校准订阅剩余额度百分比",
     description: "App-only: 校准剩余额度并实时同步至魔棒 HUD 与 ~/.gemini/vibewand_quota.json",
-    inputSchema: {
+    inputSchema: toolInput({
       quota_pct: z.number().min(0).max(100),
-    },
+    }),
     _meta: APP_ONLY_META,
   },
   async ({ quota_pct }) => {
@@ -1248,11 +1253,11 @@ server.registerTool(
   {
     title: "测试魔棒 TTS 语音播报",
     description: "App-only: 调用 /api/tts 试听离线思思或在线晓伊等 Edge-TTS 音色",
-    inputSchema: {
+    inputSchema: toolInput({
       text: z.string().min(1).max(300),
       mode: z.string().optional(),
       voice: z.string().optional(),
-    },
+    }),
     _meta: APP_ONLY_META,
   },
   async ({ text, mode, voice }) => {
@@ -1285,13 +1290,13 @@ server.registerTool(
   {
     title: "向魔棒 HUD 与小反桌宠推送状态",
     description: "App-only: 调用 POST /api/state 实时切换桌宠小反状态、HUD 焦点文案或播报语音",
-    inputSchema: {
+    inputSchema: toolInput({
       status: z.string().optional(),
       focus: z.string().optional(),
       last_text: z.string().optional(),
       speak: z.string().optional(),
       model: z.string().optional(),
-    },
+    }),
     _meta: APP_ONLY_META,
   },
   async (body = {}) => {
@@ -1324,11 +1329,11 @@ server.registerTool(
   {
     title: "批准或拒绝挂起的高危命令",
     description: "App-only: 调用 POST /api/approval/{id}/resolve 直接放行或拦截挂起审批",
-    inputSchema: {
+    inputSchema: toolInput({
       id: z.string().min(1),
       decision: z.enum(["allow", "deny", "ask"]),
       reason: z.string().optional(),
-    },
+    }),
     _meta: APP_ONLY_META,
   },
   async ({ id, decision, reason }) => {
@@ -1365,12 +1370,12 @@ server.registerTool(
     title: "发起模拟高危命令审批弹窗",
     description:
       "App-only: 异步触发 POST /api/approval (force_console=true) 并在魔棒触控屏与本控制台同时弹出待审批卡片",
-    inputSchema: {
+    inputSchema: toolInput({
       tool: z.string().optional(),
       summary: z.string().optional(),
       command: z.string().optional(),
       timeout: z.number().min(5).max(120).optional(),
-    },
+    }),
     _meta: APP_ONLY_META,
   },
   async ({
@@ -1413,7 +1418,7 @@ server.registerTool(
     title: "执行守护服务辅助操作",
     description:
       "App-only: 执行 USB adb reverse 重连、清空多轮对话记忆、启停搜狗原厂 AI 复活网关或模拟语音指令",
-    inputSchema: {
+    inputSchema: toolInput({
       action: z.enum([
         "adb_reverse",
         "clear_chat",
@@ -1437,7 +1442,7 @@ server.registerTool(
       text: z.string().optional(),
       mac: z.string().optional(),
       channel: z.number().int().min(1).max(30).optional(),
-    },
+    }),
     _meta: APP_ONLY_META,
   },
   async ({ action, mode = "agent_chat", text = "", mac = "", channel = 1 }) => {
@@ -1558,10 +1563,10 @@ server.registerTool(
     title: "保存并下发 3D 魔棒按键映射",
     description:
       "App-only: 调用 POST /api/key-bindings 持久化按键绑定并实时通过 TCP/Wi-Fi/蓝牙广播给词典笔 vibewandd",
-    inputSchema: {
+    inputSchema: toolInput({
       default_mode: z.record(z.string(), z.string()).optional(),
       mouse_mode: z.record(z.string(), z.string()).optional(),
-    },
+    }),
     _meta: APP_ONLY_META,
   },
   async ({ default_mode = {}, mouse_mode = {} } = {}) => {
