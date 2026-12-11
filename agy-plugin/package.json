@@ -11,7 +11,7 @@
     "@modelcontextprotocol/ext-apps": "^1.0.0",
     "@modelcontextprotocol/sdk": "^1.12.0",
     "three": "^0.187.0",
-    "zod": "^3.24.0"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "esbuild": "^0.25.0"
